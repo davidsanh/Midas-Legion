@@ -2,22 +2,30 @@ using UnityEngine;
 
 public enum UnitType
 {
+    // Player Hero
     KingMidas,
+
+    // Skeletons
     Boneguard,
     Gravebow,
-    Soulweaver
+    Soulweaver,
+
+    // Enemies
+    EnemyGuard
 }
 
 public abstract class Selectable : MonoBehaviour
 {
-    [Header("Selection Visuals")]
-    [SerializeField] private GameObject highlighted;
-    [SerializeField] private GameObject selected;
+    private GameObject highlighted;
+    private GameObject selected;
 
     public abstract UnitType GetUnitType();
 
     protected virtual void Awake()
     {
+        highlighted = transform.Find("Highlighted").gameObject;
+        selected = transform.Find("Selected").gameObject;
+
         if (highlighted != null)
             highlighted.SetActive(false);
 
@@ -47,7 +55,7 @@ public abstract class Selectable : MonoBehaviour
         if (selected != null)
             selected.SetActive(true);
 
-        UnitUIManager.Instance.ShowUnitUI(this);
+       // UnitUIManager.Instance.ShowUnitUI(this);
     }
 
     public virtual void SetPreparationMode(bool enabled)

@@ -24,7 +24,7 @@ public class SelectionManager : MonoBehaviour
     private Selectable currentSelected;
 
 
-    private Skeleton draggedSkeleton;
+    private SkeletonControls draggedSkeleton;
 
 
     private bool isDragging;
@@ -183,8 +183,8 @@ public class SelectionManager : MonoBehaviour
             Select(selectable);
 
 
-            Skeleton skeleton =
-                selectable.GetComponentInParent<Skeleton>();
+            SkeletonControls skeleton =
+                selectable.GetComponentInParent<SkeletonControls>();
 
 
             if (skeleton != null &&
@@ -330,10 +330,10 @@ public class SelectionManager : MonoBehaviour
 
 
 
-        if (UnitUIManager.Instance != null)
-        {
-            UnitUIManager.Instance.HideAllPanels();
-        }
+      //  if (UnitUIManager.Instance != null)
+     //   {
+     //       UnitUIManager.Instance.HideAllPanels();
+      //  }
     }
 
 

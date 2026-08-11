@@ -1,47 +1,137 @@
 using UnityEngine;
 
-public class Boneguard : Skeleton
+public class Boneguard : SkeletonControls
 {
-    protected override void Awake()
-    {
-        maximumHealth = 15;
-        currentHealth = 15;
+    [Header("Animation")]
+    [SerializeField] private Animator animator;
 
-        attack = 3;
-        defense = 15;
+    [SerializeField] private RuntimeAnimatorController[] animatorVariants;
 
-        movementSpeed = 5f;
-        attackSpeed = 2f;
 
-        base.Awake();
-    }
+    private int animatorIndex;
+
+
 
     public override UnitType GetUnitType()
     {
         return UnitType.Boneguard;
     }
 
-    public override void OnSelected()
+
+
+    protected override void Awake()
     {
-        base.OnSelected();
+        base.Awake();
+
+
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
+
+
+        AssignRandomAnimator();
+
+
+        OnStateChanged += HandleAnimation;
     }
 
-    public override void OnDeselected()
+
+
+
+    private void AssignRandomAnimator()
     {
-        base.OnDeselected();
+        if (animatorVariants.Length == 0)
+            return;
+
+
+        animatorIndex =
+            Random.Range(
+                0,
+                animatorVariants.Length);
+
+
+        animator.runtimeAnimatorController =
+            animatorVariants[animatorIndex];
     }
 
-    protected override void UpdateIdle()
-    {
-        base.UpdateIdle();
 
-        // Future idle AI
+
+
+
+    private void HandleAnimation(UnitState state)
+    {
+        switch (state)
+        {
+            case UnitState.Pregame:
+
+                animator.Play("Pregame");
+
+                break;
+
+
+
+            case UnitState.Awakening:
+
+                animator.SetTrigger("Awaken");
+
+                break;
+
+
+
+            case UnitState.Idle:
+
+                animator.SetFloat(
+                    "Speed",
+                    0);
+
+                break;
+
+
+
+            case UnitState.Moving:
+            case UnitState.MovingToObjective:
+
+                animator.SetFloat(
+                    "Speed",
+                    1);
+
+                break;
+
+
+
+            case UnitState.Attacking:
+
+                PlayRandomAttack();
+
+                break;
+
+
+
+            case UnitState.Dead:
+
+                animator.SetTrigger("Death");
+
+                break;
+        }
     }
 
-    protected override void UpdateAttacking()
-    {
-        base.UpdateAttacking();
 
-        // Future Boneguard attack behavior
+
+
+
+    private void PlayRandomAttack()
+    {
+        int attackIndex =
+            Random.Range(
+                0,
+                2);
+
+
+        animator.SetInteger(
+            "AttackIndex",
+            attackIndex);
+
+
+        animator.SetTrigger(
+            "Attack");
     }
 }

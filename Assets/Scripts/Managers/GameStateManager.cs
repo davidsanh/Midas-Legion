@@ -51,19 +51,14 @@ public class GameStateManager : MonoBehaviour
 
 
 
-    private void StartBattle()
+    public void StartBattle()
     {
         CurrentState = GameState.Battle;
 
-        SkeletonManager.Instance.SetPreparationMode(false);
 
         OnGameStateChanged?.Invoke(CurrentState);
 
-        Invoke(nameof(SendSkeletonsToObjective), 0.1f);
-    }
 
-    private void SendSkeletonsToObjective()
-    {
-        SkeletonManager.Instance.MoveAllSkeletons(objectivePoint.position);
+        UnitManager.Instance.SetPreparationMode(false);
     }
 }

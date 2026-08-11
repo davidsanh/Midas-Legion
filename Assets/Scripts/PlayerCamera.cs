@@ -24,6 +24,15 @@ public class PlayerCamera : MonoBehaviour
 
     #endregion
 
+    #region Camera Shake
+
+    private Vector3 originalCameraLocalPosition;
+
+    private float shakeIntensity;
+    private float shakeDuration;
+    private float shakeTimer;
+
+    #endregion
 
     #region Pan
 
@@ -63,6 +72,43 @@ public class PlayerCamera : MonoBehaviour
 
     #endregion
 
+    #region CAMERA SHAKE
+
+    public void ShakeCamera(float intensity, float duration)
+    {
+        shakeIntensity = intensity;
+        shakeDuration = duration;
+        shakeTimer = duration;
+    }
+
+
+    private void HandleCameraShake()
+    {
+        if (shakeTimer <= 0f)
+        {
+            cameraTransform.localPosition = originalCameraLocalPosition;
+            return;
+        }
+
+
+        shakeTimer -= Time.deltaTime;
+
+
+        float currentIntensity =
+            shakeIntensity *
+            (shakeTimer / shakeDuration);
+
+
+        Vector3 shakeOffset =
+            Random.insideUnitSphere *
+            currentIntensity;
+
+
+        cameraTransform.localPosition =
+            originalCameraLocalPosition + shakeOffset;
+    }
+
+    #endregion
 
     #region Input
 
@@ -95,6 +141,7 @@ public class PlayerCamera : MonoBehaviour
             return;
         }
 
+        originalCameraLocalPosition = cameraTransform.localPosition;
 
         if (!cameraPivot)
             cameraPivot = cameraTransform;
@@ -133,7 +180,7 @@ public class PlayerCamera : MonoBehaviour
             return;
         }
 
-
+        HandleCameraShake();
         HandlePan();
         HandleRotation();
         HandleZoom();
