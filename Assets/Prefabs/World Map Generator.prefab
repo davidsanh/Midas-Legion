@@ -1,0 +1,127 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &5651579881348970220
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8801983382604658851}
+  - component: {fileID: 6545573513861229070}
+  - component: {fileID: 2118593703753530640}
+  m_Layer: 0
+  m_Name: World Map Generator
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8801983382604658851
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5651579881348970220}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: -0}
+  m_LocalScale: {x: 50, y: 30, z: 25}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &6545573513861229070
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5651579881348970220}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fd59a494f232b1c40a190a82a4e9f4b9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::'
+  heightMap: {fileID: 2800000, guid: c79312c297bfcbe41a2fe29da674c78c, type: 3}
+  landOceanMask: {fileID: 2800000, guid: b68bd80f86173c5429db20a16b6ddac9, type: 3}
+  globalMask: {fileID: 2800000, guid: d8312c5a0eb8ff6479b7879ed78a3e5b, type: 3}
+  globalMaskThreshold: 0.5
+  bathymetryMap: {fileID: 2800000, guid: e9e1826d62a35b643be5cec1d5962eee, type: 3}
+  oceanDepthScale: 0.03
+  resolution: 568
+  coastSubdivisionIterations: 2
+  coastThreshold: 0.5
+  worldSize: 2
+  heightScale: 0.2
+  heightPower: 0.5
+  heightCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: -0.0015640259
+      value: 0
+      inSlope: 0.04186703
+      outSlope: 0.04186703
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0.6478079
+    - serializedVersion: 3
+      time: 0.7114
+      value: 0.11157881
+      inSlope: 0.51827854
+      outSlope: 0.51827854
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.32372642
+      outWeight: 0.40352052
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 8.878048
+      outSlope: 8.878048
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.096451364
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  smoothingIterations: 1
+  smoothingStrength: 0.3
+  landMaterial: {fileID: 2100000, guid: 0688a99e9cdaca5429a276ea1fd3c5f9, type: 2}
+  oceanMaterial: {fileID: 2100000, guid: e5754437cb34f434381b3af76abf97e0, type: 2}
+  oceanDepthMaterial: {fileID: 2100000, guid: ed4d94e1dd87e294a8a8731505bff5d3, type: 2}
+--- !u!114 &2118593703753530640
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5651579881348970220}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d647146c7bcb34b43bd642ca99e24dd8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::'
+  worldRoot: {fileID: 8801983382604658851}
+  xSlices: 8
+  zSlices: 6
+  chunkParentName: World Map Chunks
+  clearPreviousChunks: 1
+  disableOriginalWorld: 1
+  meshAssetFolder: Assets/Models/World Map/Chunks
+  saveMeshAssets: 1
+  landMaterial: {fileID: 2100000, guid: 0688a99e9cdaca5429a276ea1fd3c5f9, type: 2}
+  oceanMaterial: {fileID: 2100000, guid: e5754437cb34f434381b3af76abf97e0, type: 2}
+  oceanDepthMaterial: {fileID: 2100000, guid: ed4d94e1dd87e294a8a8731505bff5d3, type: 2}
+  showGrid: 1
+  showLabels: 1
+  gizmoHeight: 0.1
+  xOffset: 0
+  zOffset: 0
+  testChunkX: 0
+  testChunkZ: 0

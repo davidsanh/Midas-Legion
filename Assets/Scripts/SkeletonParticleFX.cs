@@ -3,7 +3,7 @@ using UnityEngine;
 public class SkeletonParticleFX : MonoBehaviour
 {
     [Header("Particle System")]
-    [SerializeField] private ParticleSystem particleSystem;
+    [SerializeField] private ParticleSystem skeletonParticleSystem;
 
 
     [Header("Surface")]
@@ -249,12 +249,12 @@ public class SkeletonParticleFX : MonoBehaviour
         Vector3 bottomPosition,
         Vector3 topPosition)
     {
-        if (particleSystem == null)
+        if (skeletonParticleSystem == null)
             return;
 
 
         int count =
-            particleSystem.particleCount;
+            skeletonParticleSystem.particleCount;
 
 
         if (count == 0)
@@ -270,7 +270,7 @@ public class SkeletonParticleFX : MonoBehaviour
 
 
         count =
-            particleSystem.GetParticles(
+            skeletonParticleSystem.GetParticles(
                 particles
             );
 
@@ -405,7 +405,7 @@ public class SkeletonParticleFX : MonoBehaviour
         }
 
 
-        particleSystem.SetParticles(
+        skeletonParticleSystem.SetParticles(
             particles,
             count
         );

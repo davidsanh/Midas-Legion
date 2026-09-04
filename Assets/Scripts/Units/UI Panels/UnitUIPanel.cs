@@ -14,7 +14,7 @@ public class UnitUIPanel : MonoBehaviour
     {
         attackText.text = "" + boneguard.attack;
         defenseText.text = "" + boneguard.defense;
-        movementSpeedText.text = "" + boneguard.movementSpeed;
+        movementSpeedText.text = "" + boneguard.CurrentMovementSpeed;
         attackSpeedText.text = "" + boneguard.attackSpeed;
     }
 }

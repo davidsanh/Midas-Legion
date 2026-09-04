@@ -101,7 +101,7 @@ Material:
     - _ArmMovement: 0
     - _Arm_Noise_Amount: 13.8
     - _Arm_Noise_Speed: 2
-    - _ArmsSeed: 0.43839997
+    - _ArmsSeed: 0.15548791
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 1

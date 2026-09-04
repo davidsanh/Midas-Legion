@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: World Height Fade
-  m_Shader: {fileID: 4800000, guid: 605850fc77b607d47ac03343b3d2e84e, type: 3}
+  m_Shader: {fileID: 4800000, guid: b813f15654a3dce448eaf5f000e196ed, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -24,6 +24,26 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _AreaBorderMap:
+        m_Texture: {fileID: 2800000, guid: 66a9a61b6c3b4764f89ef494d5df0ccf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AreaIDMap:
+        m_Texture: {fileID: 2800000, guid: fad686bd949dc334f98403186555f147, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AreaMask:
+        m_Texture: {fileID: 2800000, guid: 7008cd8d61b41e444960050613a0f777, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AreaRevealData:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 250, y: 0}
+    - _AreaRevealMap:
+        m_Texture: {fileID: 2800000, guid: d2901de034a507e4495000194bf821b0, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 150, y: 0}
     - _BaseMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -85,8 +105,18 @@ Material:
     - _AddPrecomputedVelocity: 0
     - _AlphaClip: 0
     - _AlphaToMask: 0
+    - _Area1Radius: 20
+    - _Area1Reveal: 1
+    - _Area2Radius: 20
+    - _Area2Reveal: 1
+    - _Area3Radius: 20
+    - _Area3Reveal: 1
+    - _Area4Radius: 20
+    - _Area4Reveal: 1
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
+    - _BorderSoftness: 0.03
+    - _BorderWidth: 5
     - _BumpScale: 1
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
@@ -108,21 +138,37 @@ Material:
     - _OcclusionStrength: 1
     - _Parallax: 0.005
     - _QueueOffset: 0
+    - _Radius: 20
     - _ReceiveShadows: 1
+    - _Reveal: 1
+    - _RevealRadius: 100
+    - _RevealSoftness: 0.022
     - _Smoothness: 0.5
     - _SmoothnessTextureChannel: 0
+    - _Softness: 15
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
     - _Surface: 0
+    - _WaveFrequency: 2
+    - _WaveSpeed: 1
+    - _WaveStrength: 0
     - _WorkflowMode: 1
     - _XRMotionVectorsPass: 1
     - _ZWrite: 1
     m_Colors:
+    - _Area1Center: {r: 0, g: 0, b: 0, a: 0}
+    - _Area2Center: {r: 42.16, g: 0, b: 0, a: 0}
+    - _Area3Center: {r: 8.28, g: 0, b: 0, a: 0}
+    - _Area4Center: {r: 0, g: 0, b: 0, a: 0}
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _Center: {r: 0, g: 0, b: 0, a: 0}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
-    - _FadeColor: {r: 0.6761006, g: 0.8608592, b: 1, a: 1}
+    - _FadeColor: {r: 0, g: 0, b: 0, a: 1}
+    - _MapMax: {r: 300, g: 0, b: 900, a: 0}
+    - _MapMin: {r: -200, g: 0, b: -100, a: 0}
+    - _RevealCenter: {r: 0, g: 0, b: 0, a: 0}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

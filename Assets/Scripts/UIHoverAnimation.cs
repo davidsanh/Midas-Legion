@@ -269,4 +269,47 @@ public class UIHoverAnimation : MonoBehaviour, IPointerEnterHandler, IPointerExi
                 glowOriginalPosition;
         }
     }
+
+    private void OnDisable()
+    {
+        // Reset hover state
+        isHovered = false;
+
+        // =========================================================
+        // RESET VISUAL
+        // =========================================================
+
+        if (visualTarget != null)
+        {
+            visualTarget.localScale = visualOriginalScale;
+            visualTarget.anchoredPosition = visualOriginalPosition;
+
+            visualTargetScale = visualOriginalScale;
+            visualTargetPosition = visualOriginalPosition;
+        }
+
+        // =========================================================
+        // RESET GLOW
+        // =========================================================
+
+        if (glowTarget != null)
+        {
+            glowTarget.localScale = glowOriginalScale;
+            glowTarget.anchoredPosition = glowOriginalPosition;
+
+            glowTargetScale = glowOriginalScale;
+            glowTargetPosition = glowOriginalPosition;
+        }
+
+        // =========================================================
+        // RESET GLOW ALPHA
+        // =========================================================
+
+        currentGlowAlpha = normalGlowAlpha;
+
+        if (glow != null)
+        {
+            glow.alpha = normalGlowAlpha;
+        }
+    }
 }

@@ -1,16 +1,85 @@
 using UnityEngine;
 
-public class Boneguard : SkeletonControls
+public class Boneguard : UnitCombat
 {
+    // ============================================================
+    // ANIMATION
+    // ============================================================
+
     [Header("Animation")]
-    [SerializeField] private Animator animator;
 
-    [SerializeField] private RuntimeAnimatorController[] animatorVariants;
+    [SerializeField]
+    private Animator animator;
 
+    [SerializeField]
+    private RuntimeAnimatorController[] animatorVariants;
 
     private int animatorIndex;
 
 
+    [Tooltip(
+        "How quickly the Animator Speed parameter blends between "
+        + "Idle, Walk, and Run."
+    )]
+    [SerializeField]
+    private float animationSpeedSmoothTime = 0.15f;
+
+    private float animationSpeedVelocity;
+
+
+    // ============================================================
+    // WEAPON ANIMATION
+    // ============================================================
+
+    private const int WeaponTypeSpearShield = 0;
+    private const int WeaponTypeSpearOnly = 1;
+
+
+    private const int AttackSpearShield = 0;
+    private const int AttackTwoHandedSpear = 1;
+
+
+    private ShieldAttachment shieldAttachment;
+
+
+    // ============================================================
+    // PROCEDURAL ANIMATION
+    // ============================================================
+
+    [Header("Procedural Animation")]
+
+    [Tooltip(
+        "Procedural animation that breaks individual bones free "
+        + "while the Animator continues running."
+    )]
+    [SerializeField]
+    private ProceduralSkeletonAwakening proceduralAnimation;
+
+
+    // ============================================================
+    // KNOCKBACK VISUALS
+    // ============================================================
+
+    [Header("Knockback")]
+
+    [Tooltip(
+        "Particle effect emitted while this unit is being knocked back."
+    )]
+    [SerializeField]
+    private ParticleSystem knockbackParticles;
+
+
+    [Tooltip(
+        "Animator parameter used for the knockback animation."
+    )]
+    [SerializeField]
+    private string knockbackAnimatorParameter =
+        "Knockback";
+
+
+    // ============================================================
+    // UNIT TYPE
+    // ============================================================
 
     public override UnitType GetUnitType()
     {
@@ -18,28 +87,242 @@ public class Boneguard : SkeletonControls
     }
 
 
+    // ============================================================
+    // AWAKE
+    // ============================================================
 
     protected override void Awake()
     {
         base.Awake();
 
 
-        if (animator == null)
-            animator = GetComponentInChildren<Animator>();
+        // --------------------------------------------------------
+        // Animator
+        // --------------------------------------------------------
 
+        if (animator == null)
+        {
+            animator =
+                GetComponentInChildren<Animator>();
+        }
+
+
+        // --------------------------------------------------------
+        // Shield
+        // --------------------------------------------------------
+
+        shieldAttachment =
+            GetComponentInChildren<ShieldAttachment>();
+
+
+        // --------------------------------------------------------
+        // Procedural animation
+        // --------------------------------------------------------
+
+        if (proceduralAnimation == null)
+        {
+            proceduralAnimation =
+                GetComponentInChildren<
+                    ProceduralSkeletonAwakening>();
+        }
+
+
+        // --------------------------------------------------------
+        // Random animator controller
+        // --------------------------------------------------------
 
         AssignRandomAnimator();
 
 
-        OnStateChanged += HandleAnimation;
+        // --------------------------------------------------------
+        // PRE-GAME
+        // --------------------------------------------------------
+
+        if (animator != null)
+        {
+            animator.speed = 0f;
+        }
+
+
+        // --------------------------------------------------------
+        // Events
+        // --------------------------------------------------------
+
+        OnStateChanged +=
+            HandleAnimation;
+
+
+        OnStrafeChanged +=
+            HandleStrafeChanged;
+
+
+        OnKnockbackChanged +=
+            HandleKnockbackChanged;
+
+
+        if (shieldAttachment != null)
+        {
+            shieldAttachment.ShieldDestroyed +=
+                HandleShieldDestroyed;
+        }
     }
 
 
+    // ============================================================
+    // DESTROY
+    // ============================================================
 
+    protected override void OnDestroy()
+    {
+        OnStateChanged -=
+            HandleAnimation;
+
+
+        OnStrafeChanged -=
+            HandleStrafeChanged;
+
+
+        OnKnockbackChanged -=
+            HandleKnockbackChanged;
+
+
+        if (shieldAttachment != null)
+        {
+            shieldAttachment.ShieldDestroyed -=
+                HandleShieldDestroyed;
+        }
+
+
+        base.OnDestroy();
+    }
+
+
+    // ============================================================
+    // UPDATE
+    // ============================================================
+
+    protected override void Update()
+    {
+        base.Update();
+
+        UpdateAnimationSpeed();
+    }
+
+
+    // ============================================================
+    // MOVEMENT ENABLED
+    // ============================================================
+
+    protected override void OnMovementEnabled()
+    {
+        base.OnMovementEnabled();
+
+
+        // --------------------------------------------------------
+        // ENABLE ANIMATOR
+        // --------------------------------------------------------
+
+        if (animator != null)
+        {
+            animator.speed = 1f;
+
+            animator.SetFloat(
+                "Speed",
+                0f);
+
+
+            // ----------------------------------------------------
+            // Boneguard starts with shield.
+            // ----------------------------------------------------
+
+            animator.SetInteger(
+                "WeaponType",
+                WeaponTypeSpearShield);
+        }
+
+
+        // --------------------------------------------------------
+        // START PROCEDURAL ANIMATION
+        // --------------------------------------------------------
+
+        if (proceduralAnimation != null)
+        {
+            proceduralAnimation.Begin();
+        }
+    }
+
+
+    // ============================================================
+    // SHIELD DESTROYED
+    // ============================================================
+
+    private void HandleShieldDestroyed()
+    {
+        if (animator == null)
+            return;
+
+
+        animator.SetInteger(
+            "WeaponType",
+            WeaponTypeSpearOnly);
+    }
+
+
+    // ============================================================
+    // ANIMATION SPEED
+    // ============================================================
+
+    private void UpdateAnimationSpeed()
+    {
+        if (animator == null)
+            return;
+
+
+        float targetSpeed = 0f;
+
+
+        if (CurrentState != UnitState.Dead &&
+            CurrentState != UnitState.Pregame &&
+            CurrentState != UnitState.Awakening &&
+            !IsBeingKnockedBack)
+        {
+            if (CurrentMovementSpeed > 0.001f)
+            {
+                targetSpeed =
+                    Mathf.Lerp(
+                        0f,
+                        2f,
+                        CurrentMovementSpeed / movementSpeed);
+            }
+        }
+
+
+        float smoothedSpeed =
+            Mathf.SmoothDamp(
+                animator.GetFloat("Speed"),
+                targetSpeed,
+                ref animationSpeedVelocity,
+                animationSpeedSmoothTime);
+
+
+        animator.SetFloat(
+            "Speed",
+            smoothedSpeed);
+    }
+
+
+    // ============================================================
+    // RANDOM ANIMATOR
+    // ============================================================
 
     private void AssignRandomAnimator()
     {
-        if (animatorVariants.Length == 0)
+        if (animator == null)
+            return;
+
+
+        if (animatorVariants == null ||
+            animatorVariants.Length == 0)
             return;
 
 
@@ -50,88 +333,236 @@ public class Boneguard : SkeletonControls
 
 
         animator.runtimeAnimatorController =
-            animatorVariants[animatorIndex];
+            animatorVariants[
+                animatorIndex];
     }
 
 
+    // ============================================================
+    // STATE ANIMATION
+    // ============================================================
 
-
-
-    private void HandleAnimation(UnitState state)
+    private void HandleAnimation(
+        UnitState state)
     {
+        if (animator == null)
+            return;
+
+
+        if (!animator.enabled)
+            return;
+
+
         switch (state)
         {
-            case UnitState.Pregame:
-
-                animator.Play("Pregame");
-
-                break;
-
-
-
-            case UnitState.Awakening:
-
-                animator.SetTrigger("Awaken");
-
-                break;
-
-
-
             case UnitState.Idle:
 
                 animator.SetFloat(
                     "Speed",
-                    0);
+                    0f);
+
+                animator.SetFloat(
+                    "StrafeDirection",
+                    0f);
 
                 break;
-
 
 
             case UnitState.Moving:
             case UnitState.MovingToObjective:
 
                 animator.SetFloat(
-                    "Speed",
-                    1);
+                    "StrafeDirection",
+                    0f);
 
                 break;
-
 
 
             case UnitState.Attacking:
 
-                PlayRandomAttack();
+                // Do not reset StrafeDirection here.
 
                 break;
 
 
-
             case UnitState.Dead:
 
-                animator.SetTrigger("Death");
+                animator.SetFloat(
+                    "Speed",
+                    0f);
+
+                animator.SetFloat(
+                    "StrafeDirection",
+                    0f);
+
+                animator.SetTrigger(
+                    "Death");
 
                 break;
         }
     }
 
 
+    // ============================================================
+    // STRAFE ANIMATION
+    // ============================================================
+
+    private void HandleStrafeChanged(
+        StrafeDirection direction)
+    {
+        if (animator == null ||
+            !animator.enabled)
+            return;
 
 
+        float animationDirection = 0f;
+
+
+        switch (direction)
+        {
+            case StrafeDirection.Left:
+
+                animationDirection = 1f;
+
+                break;
+
+
+            case StrafeDirection.Right:
+
+                animationDirection = 2f;
+
+                break;
+
+
+            case StrafeDirection.None:
+
+                animationDirection = 0f;
+
+                break;
+        }
+
+
+        animator.SetFloat(
+            "StrafeDirection",
+            animationDirection);
+    }
+
+
+    // ============================================================
+    // KNOCKBACK
+    // ============================================================
+
+    private void HandleKnockbackChanged(
+        bool isKnockedBack)
+    {
+        if (animator != null &&
+            animator.enabled)
+        {
+            animator.SetBool(
+                knockbackAnimatorParameter,
+                isKnockedBack);
+        }
+
+
+        if (knockbackParticles == null)
+        {
+            Debug.LogWarning(
+                name +
+                ": Knockback particles are not assigned.",
+                this
+            );
+
+            return;
+        }
+
+
+        if (isKnockedBack)
+        {
+            knockbackParticles.Play();
+        }
+        else
+        {
+            knockbackParticles.Stop(
+                false,
+                ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+
+    // ============================================================
+    // ATTACK
+    // ============================================================
 
     private void PlayRandomAttack()
     {
-        int attackIndex =
-            Random.Range(
-                0,
-                2);
+        if (animator == null ||
+            !animator.enabled)
+            return;
 
 
-        animator.SetInteger(
+        int attackIndex;
+
+
+        // --------------------------------------------------------
+        // Shield exists
+        //
+        // Randomly choose between:
+        //
+        // 0 = Spear + Shield
+        // 1 = Two-Handed Spear
+        // --------------------------------------------------------
+
+        if (shieldAttachment != null &&
+            !shieldAttachment.IsDestroyed)
+        {
+            attackIndex =
+                Random.Range(
+                    AttackSpearShield,
+                    AttackTwoHandedSpear + 1);
+        }
+        else
+        {
+            attackIndex =
+                AttackTwoHandedSpear;
+        }
+
+
+        // --------------------------------------------------------
+        // If shield has been destroyed, only allow the
+        // two-handed spear attack.
+        // --------------------------------------------------------
+
+        animator.SetFloat(
+            "Speed",
+            0f);
+
+
+        animator.SetFloat(
             "AttackIndex",
             attackIndex);
 
 
         animator.SetTrigger(
             "Attack");
+    }
+
+
+    protected override void Attack()
+    {
+        base.Attack();
+
+        PlayRandomAttack();
+    }
+
+
+    // ============================================================
+    // DEATH
+    // ============================================================
+
+    protected override void Die()
+    {
+        base.Die();
+
+        // Enemy death behavior.
     }
 }

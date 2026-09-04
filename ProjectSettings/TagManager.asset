@@ -41,6 +41,9 @@ TagManager:
   - name: Default
     uniqueID: 0
     locked: 0
+  - name: AlwaysVisible
+    uniqueID: 2458688941
+    locked: 0
   m_RenderingLayers:
   - Default
   - Light Layer 1

@@ -8,9 +8,9 @@ public class UnitManager : MonoBehaviour
     [Header("Performance")]
     [SerializeField] private int unitsPerFrame = 20;
 
-    private readonly List<Unit> allUnits = new();
+    private readonly List<UnitBehavior> allUnits = new();
 
-    public IReadOnlyList<Unit> AllUnits => allUnits;
+    public IReadOnlyList<UnitBehavior> AllUnits => allUnits;
 
     private int currentIndex;
 
@@ -37,7 +37,7 @@ public class UnitManager : MonoBehaviour
             if (currentIndex >= allUnits.Count)
                 currentIndex = 0;
 
-            Unit unit = allUnits[currentIndex];
+            UnitBehavior unit = allUnits[currentIndex];
 
             if (unit != null)
             {
@@ -48,7 +48,7 @@ public class UnitManager : MonoBehaviour
         }
     }
 
-    public void RegisterUnit(Unit unit)
+    public void RegisterUnit(UnitBehavior unit)
     {
         if (unit == null)
             return;
@@ -57,26 +57,26 @@ public class UnitManager : MonoBehaviour
             allUnits.Add(unit);
     }
 
-    public void UnregisterUnit(Unit unit)
+    public void UnregisterUnit(UnitBehavior unit)
     {
         allUnits.Remove(unit);
     }
 
     public void SetPreparationMode(bool enabled)
     {
-        foreach (Unit unit in allUnits)
+        foreach (UnitBehavior unit in allUnits)
         {
-            if (unit is SkeletonControls skeleton)
+            if (unit is UnitMovement skeleton)
                 skeleton.SetPreparationMode(enabled);
         }
     }
 
-    public Unit GetClosestUnit(Vector3 position)
+    public UnitBehavior GetClosestUnit(Vector3 position)
     {
-        Unit closest = null;
+        UnitBehavior closest = null;
         float closestDistance = Mathf.Infinity;
 
-        foreach (Unit unit in allUnits)
+        foreach (UnitBehavior unit in allUnits)
         {
             if (unit == null)
                 continue;
@@ -96,12 +96,12 @@ public class UnitManager : MonoBehaviour
         return closest;
     }
 
-    public Unit GetClosestUnitInRange(Vector3 position, float range)
+    public UnitBehavior GetClosestUnitInRange(Vector3 position, float range)
     {
-        Unit closest = null;
+        UnitBehavior closest = null;
         float closestDistance = range;
 
-        foreach (Unit unit in allUnits)
+        foreach (UnitBehavior unit in allUnits)
         {
             if (unit == null)
                 continue;

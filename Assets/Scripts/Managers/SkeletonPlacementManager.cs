@@ -12,9 +12,17 @@ public enum PlacementState
     PlacingSoulweaver
 }
 
+public enum PlacementPhase
+{
+    None,
+    Positioning,
+    Aiming
+}
+
 public class SkeletonPlacementManager : MonoBehaviour
 {
     public static SkeletonPlacementManager Instance { get; private set; }
+
 
     // ============================================================
     // STATE
@@ -25,16 +33,88 @@ public class SkeletonPlacementManager : MonoBehaviour
     private bool validPosition = true;
     private bool onPlayableArea = true;
 
+    // ------------------------------------------------------------
+    // IMPORTANT:
+    //
+    // validPath describes whether the CURRENT mouse destination
+    // has a complete valid NavMesh path.
+    //
+    // It does NOT describe whether the mouse destination is
+    // inside the painted playable area.
+    // ------------------------------------------------------------
+
+    private bool validPath = false;
+
+    public PlacementState CurrentState { get; private set; }
+
+    public PlacementPhase CurrentPhase { get; private set; }
+
 
     // ============================================================
     // PLACEMENT
     // ============================================================
 
     [Header("Placement")]
-    [SerializeField] private LayerMask placementMask;
-    [SerializeField] private LayerMask groundMask;
+
+    [SerializeField]
+    private LayerMask placementMask;
+
+    [SerializeField]
+    private LayerMask groundMask;
+
+    [Tooltip("Small delay after each placement click to prevent accidental double-clicks.")]
+    [SerializeField, Min(0f)]
+    private float clickSafetyDelay = 0.2f;
+
+    private float clickCooldownTimer;
+
+
+    // ============================================================
+    // PATH VISUALIZATION
+    // ============================================================
+
+    [Header("Path Visualization")]
+
+    [SerializeField]
+    private PlacementPathVisualizer pathVisualizer;
+
+
+    // ============================================================
+    // ROTATION TARGET PARTICLE
+    // ============================================================
+
+    [Header("Rotation Target Particle")]
+
+    [Tooltip("Particle effect shown at the mouse destination while aiming.")]
+    [SerializeField]
+    private ParticleSystem rotationTargetParticle;
+
+    [Tooltip("Color used when the current placement/path is valid.")]
+    [SerializeField]
+    private Color validTargetColor = Color.green;
+
+    [Tooltip("Color used when the current placement/path is invalid.")]
+    [SerializeField]
+    private Color invalidTargetColor = Color.red;
+
+
+    // ============================================================
+    // GHOST ROTATION
+    // ============================================================
+
+    [Header("Ghost Rotation")]
+
+    [Tooltip("Rotation offset used while positioning the ghost.")]
+    [SerializeField]
+    private Vector3 ghostRotationOffset;
+
+
+    // ============================================================
+    // PLAYABLE AREA
+    // ============================================================
 
     [Header("Playable Area")]
+
     [Tooltip("Minimum vertex color R value required to place units.")]
     [SerializeField, Range(0f, 1f)]
     private float playableThreshold = 0.5f;
@@ -45,9 +125,15 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     [Header("Skeleton Prefabs")]
-    [SerializeField] private GameObject boneguardPrefab;
-    [SerializeField] private GameObject gravebowPrefab;
-    [SerializeField] private GameObject soulweaverPrefab;
+
+    [SerializeField]
+    private GameObject boneguardPrefab;
+
+    [SerializeField]
+    private GameObject gravebowPrefab;
+
+    [SerializeField]
+    private GameObject soulweaverPrefab;
 
 
     // ============================================================
@@ -55,8 +141,12 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     [Header("Ghost Colors")]
-    [SerializeField] private Color validPlacementColor = Color.green;
-    [SerializeField] private Color invalidPlacementColor = Color.red;
+
+    [SerializeField]
+    private Color validPlacementColor = Color.green;
+
+    [SerializeField]
+    private Color invalidPlacementColor = Color.red;
 
 
     // ============================================================
@@ -64,10 +154,18 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     [Header("Resources")]
-    [SerializeField] private int bones = 0;
-    [SerializeField] private int boneguardCost = 2;
-    [SerializeField] private int gravebowCost = 2;
-    [SerializeField] private int soulweaverCost = 2;
+
+    [SerializeField]
+    private int bones = 0;
+
+    [SerializeField]
+    private int boneguardCost = 2;
+
+    [SerializeField]
+    private int gravebowCost = 2;
+
+    [SerializeField]
+    private int soulweaverCost = 2;
 
     public int Bones => bones;
 
@@ -79,16 +177,32 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     private GameObject currentGhost;
+
     private Renderer[] ghostRenderers;
 
+    private Vector3 lockedGhostPosition;
+
+    private Quaternion lockedGhostRotation;
+
 
     // ============================================================
-    // STATE
+    // GHOST SHADER
     // ============================================================
 
-    public PlacementState CurrentState { get; private set; }
+    // IMPORTANT:
+    // This belongs ONLY to the skeleton's custom shader.
+    private static readonly int GoldColorProperty =
+        Shader.PropertyToID("_GoldColor");
+
+    private MaterialPropertyBlock ghostPropertyBlock;
+
+
+    // ============================================================
+    // REFERENCES
+    // ============================================================
 
     private PlayerCamera cam;
+
     private GameInput input;
 
 
@@ -104,11 +218,27 @@ public class SkeletonPlacementManager : MonoBehaviour
             return;
         }
 
-        cam = Camera.main.transform.parent.parent.GetComponent<PlayerCamera>();
+
+        cam =
+            Camera.main.transform
+                .parent
+                .parent
+                .GetComponent<PlayerCamera>();
+
 
         Instance = this;
 
-        input = new GameInput();
+
+        input =
+            new GameInput();
+
+
+        // --------------------------------------------------------
+        // Make sure the target particle starts hidden.
+        // --------------------------------------------------------
+
+        HideRotationTarget();
+
 
         OnBonesChanged?.Invoke(bones);
     }
@@ -119,20 +249,27 @@ public class SkeletonPlacementManager : MonoBehaviour
         input.RTS.Enable();
 
         input.RTS.Click.performed += PlaceSkeleton;
+
         input.RTS.Cancel.performed += CancelPlacement;
 
-        GameStateManager.OnGameStateChanged += OnGameStateChanged;
+        GameStateManager.OnGameStateChanged +=
+            OnGameStateChanged;
     }
 
 
     private void OnDisable()
     {
         input.RTS.Click.performed -= PlaceSkeleton;
+
         input.RTS.Cancel.performed -= CancelPlacement;
 
-        GameStateManager.OnGameStateChanged -= OnGameStateChanged;
+        GameStateManager.OnGameStateChanged -=
+            OnGameStateChanged;
 
         input.RTS.Disable();
+
+
+        HideRotationTarget();
     }
 
 
@@ -147,10 +284,47 @@ public class SkeletonPlacementManager : MonoBehaviour
 
     private void Update()
     {
-        if (CurrentState == PlacementState.None)
-            return;
+        // --------------------------------------------------------
+        // CLICK SAFETY DELAY
+        // --------------------------------------------------------
 
-        UpdateGhostPosition();
+        if (clickCooldownTimer > 0f)
+        {
+            clickCooldownTimer -=
+                Time.deltaTime;
+        }
+
+
+        // --------------------------------------------------------
+        // NO PLACEMENT
+        // --------------------------------------------------------
+
+        if (CurrentState ==
+            PlacementState.None)
+        {
+            return;
+        }
+
+
+        // --------------------------------------------------------
+        // UPDATE CURRENT PHASE
+        // --------------------------------------------------------
+
+        switch (CurrentPhase)
+        {
+            case PlacementPhase.Positioning:
+
+                UpdateGhostPosition();
+
+                break;
+
+
+            case PlacementPhase.Aiming:
+
+                UpdateGhostRotation();
+
+                break;
+        }
     }
 
 
@@ -158,19 +332,45 @@ public class SkeletonPlacementManager : MonoBehaviour
     // PLACEMENT MODE
     // ============================================================
 
-    public void StartPlacement(PlacementState placementState)
+    public void StartPlacement(
+        PlacementState placementState)
     {
-        if (GameStateManager.Instance.CurrentState != GameState.Preparation)
+        if (GameStateManager.Instance.CurrentState !=
+            GameState.Preparation)
+        {
             return;
+        }
 
-        if (CurrentState == placementState)
+
+        if (CurrentState ==
+            placementState)
+        {
             return;
+        }
 
-        CurrentState = placementState;
 
-        SelectionManager.Instance.DisableSelection();
+        CurrentState =
+            placementState;
 
-        PlacementUIManager.Instance.ShowPlacement(CurrentState);
+
+        CurrentPhase =
+            PlacementPhase.Positioning;
+
+
+        clickCooldownTimer =
+            0f;
+
+
+        HideRotationTarget();
+
+
+        SelectionManager.Instance
+            .DisableSelection();
+
+
+        PlacementUIManager.Instance
+            .ShowPlacement(CurrentState);
+
 
         CreateGhost();
     }
@@ -178,37 +378,170 @@ public class SkeletonPlacementManager : MonoBehaviour
 
     public void CancelCurrentPlacement()
     {
-        CurrentState = PlacementState.None;
+        CurrentState =
+            PlacementState.None;
+
+
+        CurrentPhase =
+            PlacementPhase.None;
+
+
+        clickCooldownTimer =
+            0f;
+
+
+        validPath =
+            false;
+
+
+        HideRotationTarget();
+
 
         DestroyGhost();
 
-        SelectionManager.Instance.EnableSelection();
+
+        if (pathVisualizer != null)
+        {
+            pathVisualizer.HidePath();
+        }
+
+
+        SelectionManager.Instance
+            .EnableSelection();
+
 
         if (PlacementUIManager.Instance != null)
-            PlacementUIManager.Instance.HidePlacementUI();
+        {
+            PlacementUIManager.Instance
+                .HidePlacementUI();
+        }
     }
 
 
     // ============================================================
-    // GHOST
+    // CREATE GHOST
     // ============================================================
 
     private void CreateGhost()
     {
         DestroyGhost();
 
-        GameObject prefab = GetSelectedPrefab();
+
+        // --------------------------------------------------------
+        // New ghost = completely new placement attempt.
+        // --------------------------------------------------------
+
+        validPath =
+            false;
+
+
+        HideRotationTarget();
+
+
+        if (pathVisualizer != null)
+        {
+            pathVisualizer.HidePath();
+        }
+
+
+        GameObject prefab =
+            GetSelectedPrefab();
+
 
         if (prefab == null)
         {
-            Debug.LogWarning("Missing skeleton prefab for " + CurrentState);
+            Debug.LogWarning(
+                "Missing skeleton prefab for " +
+                CurrentState
+            );
+
             return;
         }
 
-        currentGhost = Instantiate(prefab);
+
+        // --------------------------------------------------------
+        // CREATE GHOST
+        // --------------------------------------------------------
+
+        currentGhost =
+            Instantiate(prefab);
+
+
+        // --------------------------------------------------------
+        // PLACEMENT GHOST
+        // --------------------------------------------------------
+
+        UnitBehavior ghostUnit =
+            currentGhost
+                .GetComponent<UnitBehavior>();
+
+
+        if (ghostUnit != null)
+        {
+            ghostUnit.SetAsPlacementGhost();
+
+            ghostUnit.enabled = false;
+        }
+
+
+        // --------------------------------------------------------
+        // DISABLE NAVMESH AGENT
+        // --------------------------------------------------------
+
+        UnityEngine.AI.NavMeshAgent ghostAgent =
+            currentGhost
+                .GetComponent<UnityEngine.AI.NavMeshAgent>();
+
+
+        if (ghostAgent != null)
+        {
+            ghostAgent.enabled = false;
+        }
+
+
+        // --------------------------------------------------------
+        // GET RENDERERS
+        // --------------------------------------------------------
 
         ghostRenderers =
-            currentGhost.GetComponentsInChildren<Renderer>();
+            currentGhost
+                .GetComponentsInChildren<Renderer>();
+
+
+        // --------------------------------------------------------
+        // RESET VALIDATION
+        // --------------------------------------------------------
+
+        canPlace =
+            false;
+
+
+        hasEnoughBones =
+            bones >=
+            GetCost(CurrentState);
+
+
+        validPosition =
+            false;
+
+
+        onPlayableArea =
+            false;
+
+
+        // --------------------------------------------------------
+        // POSITIONING ROTATION
+        // --------------------------------------------------------
+
+        currentGhost.transform.rotation =
+            Quaternion.Euler(
+                ghostRotationOffset
+            );
+
+
+        // --------------------------------------------------------
+        // GHOST MATERIAL
+        // --------------------------------------------------------
 
         UpdateGhostMaterial();
     }
@@ -221,15 +554,41 @@ public class SkeletonPlacementManager : MonoBehaviour
             Destroy(currentGhost);
 
             currentGhost = null;
+
             ghostRenderers = null;
         }
     }
 
 
+    // ============================================================
+    // POSITIONING PHASE
+    // ============================================================
+
     private void UpdateGhostPosition()
     {
         if (currentGhost == null)
             return;
+
+
+        // --------------------------------------------------------
+        // PATH HIDDEN WHILE POSITIONING
+        // --------------------------------------------------------
+
+        if (pathVisualizer != null)
+        {
+            pathVisualizer.HidePath();
+        }
+
+
+        // --------------------------------------------------------
+        // TARGET PARTICLE HIDDEN WHILE POSITIONING
+        // --------------------------------------------------------
+
+        HideRotationTarget();
+
+
+        validPath =
+            false;
 
 
         // --------------------------------------------------------
@@ -239,21 +598,27 @@ public class SkeletonPlacementManager : MonoBehaviour
         if (IsPointerOverUI())
         {
             currentGhost.SetActive(false);
+
             return;
         }
+
 
         currentGhost.SetActive(true);
 
 
         // --------------------------------------------------------
-        // Ground Raycast
+        // GROUND RAYCAST
         // --------------------------------------------------------
 
         Vector2 mousePosition =
-            input.RTS.Point.ReadValue<Vector2>();
+            input.RTS.Point
+                .ReadValue<Vector2>();
+
 
         Ray ray =
-            Camera.main.ScreenPointToRay(mousePosition);
+            Camera.main.ScreenPointToRay(
+                mousePosition
+            );
 
 
         if (Physics.Raycast(
@@ -262,18 +627,38 @@ public class SkeletonPlacementManager : MonoBehaviour
             Mathf.Infinity,
             groundMask))
         {
-            Vector3 pos = hit.point;
+            // ----------------------------------------------------
+            // POSITION
+            // ----------------------------------------------------
+
+            Vector3 pos =
+                hit.point;
+
 
             pos.y += 0.01f;
 
-            currentGhost.transform.position = pos;
+
+            currentGhost.transform.position =
+                pos;
+
+
+            // ----------------------------------------------------
+            // ROTATION
+            //
+            // Positioning uses objective rotation + offset.
+            // ----------------------------------------------------
 
             currentGhost.transform.rotation =
-                GetObjectiveRotation(hit.point);
+                GetObjectiveRotation(hit.point) *
+                Quaternion.Euler(
+                    ghostRotationOffset
+                );
 
 
             // ----------------------------------------------------
             // PLAYABLE AREA
+            //
+            // This is the actual skeleton placement position.
             // ----------------------------------------------------
 
             onPlayableArea =
@@ -281,14 +666,18 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
             // ----------------------------------------------------
-            // OTHER PLACEMENT VALIDATION
+            // VALIDATION
             // ----------------------------------------------------
 
             CheckPlacement();
         }
         else
         {
-            onPlayableArea = false;
+            onPlayableArea =
+                false;
+
+            validPath =
+                false;
 
             CheckPlacement();
         }
@@ -296,13 +685,329 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
     // ============================================================
+    // AIMING PHASE
+    // ============================================================
+
+    private void UpdateGhostRotation()
+    {
+        if (currentGhost == null)
+            return;
+
+
+        // --------------------------------------------------------
+        // POSITION IS LOCKED
+        // --------------------------------------------------------
+
+        currentGhost.SetActive(true);
+
+
+        currentGhost.transform.position =
+            lockedGhostPosition;
+
+
+        // --------------------------------------------------------
+        // UI
+        // --------------------------------------------------------
+
+        if (IsPointerOverUI())
+        {
+            validPath =
+                false;
+
+
+            canPlace =
+                false;
+
+
+            UpdateGhostMaterial();
+
+
+            if (pathVisualizer != null)
+            {
+                pathVisualizer.SetPlacementValidity(
+                    false
+                );
+            }
+
+
+            HideRotationTarget();
+
+            return;
+        }
+
+
+        // --------------------------------------------------------
+        // GROUND RAYCAST
+        // --------------------------------------------------------
+
+        Vector2 mousePosition =
+            input.RTS.Point
+                .ReadValue<Vector2>();
+
+
+        Ray ray =
+            Camera.main.ScreenPointToRay(
+                mousePosition
+            );
+
+
+        if (Physics.Raycast(
+            ray,
+            out RaycastHit hit,
+            Mathf.Infinity,
+            groundMask))
+        {
+            // ====================================================
+            // ROTATION
+            // ====================================================
+
+            Vector3 direction =
+                hit.point -
+                lockedGhostPosition;
+
+
+            direction.y = 0f;
+
+
+            if (direction.sqrMagnitude >
+                0.0001f)
+            {
+                Quaternion lookRotation =
+                    Quaternion.LookRotation(
+                        direction.normalized
+                    );
+
+
+                // IMPORTANT:
+                //
+                // No ghostRotationOffset here.
+                //
+                // This preserves the existing aiming behavior.
+
+                currentGhost.transform.rotation =
+                    lookRotation;
+            }
+
+
+            // ====================================================
+            // ROTATION TARGET PARTICLE
+            // ====================================================
+
+            UpdateRotationTarget(
+                hit.point
+            );
+
+
+            // ====================================================
+            // PATH
+            // ====================================================
+
+            bool newPathValid =
+                false;
+
+
+            if (pathVisualizer != null)
+            {
+                // ------------------------------------------------
+                // UpdatePath only replaces the previous path when
+                // a complete valid NavMesh path is generated.
+                // ------------------------------------------------
+
+                newPathValid =
+                    pathVisualizer.UpdatePath(
+                        lockedGhostPosition,
+                        hit.point
+                    );
+
+
+                pathVisualizer.ShowPath();
+
+
+                pathVisualizer.SetPlacementValidity(
+                    newPathValid
+                );
+            }
+
+
+            validPath =
+                newPathValid;
+
+
+            // ====================================================
+            // IMPORTANT
+            // ====================================================
+            //
+            // DO NOT do:
+            //
+            // onPlayableArea = IsPlayableArea(hit);
+            //
+            // The mouse position is ONLY the path destination.
+            //
+            // onPlayableArea still represents the ORIGINAL
+            // skeleton placement position.
+            // ====================================================
+
+
+            // ----------------------------------------------------
+            // NORMAL PLACEMENT VALIDATION
+            // ----------------------------------------------------
+
+            CheckPlacement();
+
+
+            // ----------------------------------------------------
+            // PATH IS AN ADDITIONAL REQUIREMENT
+            // ----------------------------------------------------
+
+            canPlace =
+                canPlace &&
+                validPath;
+
+
+            UpdateGhostMaterial();
+
+
+            // ----------------------------------------------------
+            // Update target color AFTER all validation is known.
+            // ----------------------------------------------------
+
+            UpdateRotationTargetColor(
+                canPlace
+            );
+        }
+        else
+        {
+            // ----------------------------------------------------
+            // No ground under mouse.
+            //
+            // Keep old path visible but mark current destination
+            // invalid.
+            // ----------------------------------------------------
+
+            validPath =
+                false;
+
+
+            canPlace =
+                false;
+
+
+            if (pathVisualizer != null)
+            {
+                pathVisualizer.ShowPath();
+
+                pathVisualizer.SetPlacementValidity(
+                    false
+                );
+            }
+
+
+            UpdateGhostMaterial();
+
+
+            // ----------------------------------------------------
+            // No valid destination.
+            // ----------------------------------------------------
+
+            HideRotationTarget();
+        }
+    }
+
+
+    // ============================================================
+    // ROTATION TARGET PARTICLE
+    // ============================================================
+
+    private void UpdateRotationTarget(
+        Vector3 position)
+    {
+        if (rotationTargetParticle == null)
+            return;
+
+
+        // --------------------------------------------------------
+        // Put particle directly at the ground hit position.
+        //
+        // This is independent of the path mesh and playable
+        // vertex colors.
+        // --------------------------------------------------------
+
+        rotationTargetParticle.transform.position =
+            position;
+
+
+        if (!rotationTargetParticle.gameObject.activeSelf)
+        {
+            rotationTargetParticle.gameObject.SetActive(
+                true
+            );
+        }
+
+
+        // --------------------------------------------------------
+        // Make sure the effect is actually playing.
+        // --------------------------------------------------------
+
+        if (!rotationTargetParticle.isPlaying)
+        {
+            rotationTargetParticle.Play();
+        }
+    }
+
+
+    private void UpdateRotationTargetColor(
+        bool valid)
+    {
+        if (rotationTargetParticle == null)
+            return;
+
+
+        Color color =
+            valid
+            ? validTargetColor
+            : invalidTargetColor;
+
+
+        ParticleSystem.MainModule main =
+            rotationTargetParticle.main;
+
+
+        main.startColor =
+            color;
+    }
+
+
+    private void HideRotationTarget()
+    {
+        if (rotationTargetParticle == null)
+            return;
+
+
+        if (rotationTargetParticle.isPlaying)
+        {
+            rotationTargetParticle.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear
+            );
+        }
+
+
+        rotationTargetParticle.gameObject.SetActive(
+            false
+        );
+    }
+
+
+    // ============================================================
     // PLAYABLE AREA
     // ============================================================
 
-    private bool IsPlayableArea(RaycastHit hit)
+    private bool IsPlayableArea(
+        RaycastHit hit)
     {
         MeshCollider meshCollider =
             hit.collider as MeshCollider;
+
 
         if (meshCollider == null)
         {
@@ -315,15 +1020,20 @@ public class SkeletonPlacementManager : MonoBehaviour
         }
 
 
-        Mesh mesh = meshCollider.sharedMesh;
+        Mesh mesh =
+            meshCollider.sharedMesh;
+
 
         if (mesh == null)
             return false;
 
 
-        Color[] colors = mesh.colors;
+        Color[] colors =
+            mesh.colors;
 
-        if (colors == null || colors.Length == 0)
+
+        if (colors == null ||
+            colors.Length == 0)
         {
             Debug.LogWarning(
                 "Ground mesh has no vertex colors."
@@ -336,6 +1046,7 @@ public class SkeletonPlacementManager : MonoBehaviour
         int triangleIndex =
             hit.triangleIndex;
 
+
         int triangleStart =
             triangleIndex * 3;
 
@@ -344,8 +1055,11 @@ public class SkeletonPlacementManager : MonoBehaviour
             mesh.triangles;
 
 
-        if (triangleStart + 2 >= triangles.Length)
+        if (triangleStart + 2 >=
+            triangles.Length)
+        {
             return false;
+        }
 
 
         int vertexA =
@@ -367,26 +1081,36 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
         // --------------------------------------------------------
-        // Interpolate the vertex colors using the hit barycentric
-        // coordinates.
+        // INTERPOLATE VERTEX COLORS
         // --------------------------------------------------------
 
-        Color colorA = colors[vertexA];
-        Color colorB = colors[vertexB];
-        Color colorC = colors[vertexC];
+        Color colorA =
+            colors[vertexA];
+
+        Color colorB =
+            colors[vertexB];
+
+        Color colorC =
+            colors[vertexC];
 
 
         Color interpolatedColor =
-            colorA * hit.barycentricCoordinate.x +
-            colorB * hit.barycentricCoordinate.y +
-            colorC * hit.barycentricCoordinate.z;
+            colorA *
+            hit.barycentricCoordinate.x +
+
+            colorB *
+            hit.barycentricCoordinate.y +
+
+            colorC *
+            hit.barycentricCoordinate.z;
 
 
         float playableValue =
             interpolatedColor.r;
 
 
-        return playableValue <= playableThreshold;
+        return playableValue <=
+            playableThreshold;
     }
 
 
@@ -400,21 +1124,33 @@ public class SkeletonPlacementManager : MonoBehaviour
             return;
 
 
+        // --------------------------------------------------------
+        // BONES
+        // --------------------------------------------------------
+
         hasEnoughBones =
-            bones >= GetCost(CurrentState);
+            bones >=
+            GetCost(CurrentState);
 
 
-        // Start with the playable-area test.
+        // --------------------------------------------------------
+        // PLAYABLE AREA
+        //
+        // This ALWAYS refers to the skeleton's original locked
+        // placement position.
+        // --------------------------------------------------------
+
         validPosition =
             onPlayableArea;
 
 
         // --------------------------------------------------------
-        // Check for collisions with other placement objects.
+        // COLLISION
         // --------------------------------------------------------
 
         Collider myCollider =
-            currentGhost.GetComponent<Collider>();
+            currentGhost
+                .GetComponent<Collider>();
 
 
         if (myCollider == null)
@@ -438,14 +1174,16 @@ public class SkeletonPlacementManager : MonoBehaviour
                     continue;
 
 
-                validPosition = false;
+                validPosition =
+                    false;
+
                 break;
             }
         }
 
 
         // --------------------------------------------------------
-        // Final placement state
+        // NORMAL RESULT
         // --------------------------------------------------------
 
         canPlace =
@@ -453,14 +1191,38 @@ public class SkeletonPlacementManager : MonoBehaviour
             validPosition;
 
 
+        // --------------------------------------------------------
+        // PATH REQUIREMENT DURING AIMING
+        // --------------------------------------------------------
+
+        if (CurrentPhase ==
+            PlacementPhase.Aiming)
+        {
+            canPlace =
+                canPlace &&
+                validPath;
+        }
+
+
         UpdateGhostMaterial();
     }
 
+
+    // ============================================================
+    // GHOST MATERIAL
+    // ============================================================
 
     private void UpdateGhostMaterial()
     {
         if (ghostRenderers == null)
             return;
+
+
+        if (ghostPropertyBlock == null)
+        {
+            ghostPropertyBlock =
+                new MaterialPropertyBlock();
+        }
 
 
         Color color =
@@ -469,105 +1231,378 @@ public class SkeletonPlacementManager : MonoBehaviour
             : invalidPlacementColor;
 
 
+        // --------------------------------------------------------
+        // ONLY changes the skeleton custom shader.
+        //
+        // The path uses its own URP Unlit _BaseColor.
+        // --------------------------------------------------------
+
         foreach (Renderer renderer in ghostRenderers)
         {
-            renderer.material.color = color;
+            if (renderer == null)
+                continue;
+
+
+            Material[] materials =
+                renderer.sharedMaterials;
+
+
+            for (int i = 0;
+                 i < materials.Length;
+                 i++)
+            {
+                if (materials[i] == null)
+                    continue;
+
+
+                if (!materials[i]
+                    .HasProperty(
+                        GoldColorProperty))
+                {
+                    continue;
+                }
+
+
+                renderer.GetPropertyBlock(
+                    ghostPropertyBlock,
+                    i
+                );
+
+
+                ghostPropertyBlock.SetColor(
+                    GoldColorProperty,
+                    color
+                );
+
+
+                renderer.SetPropertyBlock(
+                    ghostPropertyBlock,
+                    i
+                );
+            }
         }
     }
 
 
     // ============================================================
-    // SPAWN
+    // CLICK / PLACEMENT
     // ============================================================
 
     private void PlaceSkeleton(
         InputAction.CallbackContext context)
     {
-        if (CurrentState == PlacementState.None)
+        if (CurrentState ==
+            PlacementState.None)
+        {
             return;
+        }
+
+
+        if (currentGhost == null)
+            return;
+
 
         if (IsPointerOverUI())
             return;
 
 
-        if (!canPlace)
+        // --------------------------------------------------------
+        // SAFETY DELAY
+        // --------------------------------------------------------
+
+        if (clickCooldownTimer > 0f)
+            return;
+
+
+        // ========================================================
+        // FIRST CLICK
+        //
+        // LOCK POSITION
+        // ========================================================
+
+        if (CurrentPhase ==
+            PlacementPhase.Positioning)
         {
-            if (!hasEnoughBones)
+            if (!canPlace)
             {
-                PlacementUIManager.Instance
-                    .ShowNotEnoughBones();
+                ShowPlacementError();
+
+                return;
             }
-            else if (!validPosition)
+
+
+            // ----------------------------------------------------
+            // LOCK POSITION
+            // ----------------------------------------------------
+
+            lockedGhostPosition =
+                currentGhost.transform.position;
+
+
+            currentGhost.transform.position =
+                lockedGhostPosition;
+
+
+            // ----------------------------------------------------
+            // ENTER AIMING
+            // ----------------------------------------------------
+
+            CurrentPhase =
+                PlacementPhase.Aiming;
+
+
+            // ----------------------------------------------------
+            // No path exists yet.
+            // ----------------------------------------------------
+
+            validPath =
+                false;
+
+
+            // ----------------------------------------------------
+            // SHOW PATH
+            // ----------------------------------------------------
+
+            if (pathVisualizer != null)
             {
-                PlacementUIManager.Instance
-                    .ShowInvalidPlacement();
+                pathVisualizer.ShowPath();
             }
+
+
+            // ----------------------------------------------------
+            // Target particle starts on the first Update() while
+            // aiming.
+            // ----------------------------------------------------
+
+            HideRotationTarget();
+
+
+            // ----------------------------------------------------
+            // SAFETY DELAY
+            // ----------------------------------------------------
+
+            clickCooldownTimer =
+                clickSafetyDelay;
+
 
             return;
         }
 
 
-        Vector2 mousePosition =
-            input.RTS.Point.ReadValue<Vector2>();
+        // ========================================================
+        // SECOND CLICK
+        //
+        // LOCK ROTATION + CREATE UNIT
+        // ========================================================
 
-
-        Ray ray =
-            Camera.main.ScreenPointToRay(mousePosition);
-
-
-        if (Physics.Raycast(
-            ray,
-            out RaycastHit hit,
-            Mathf.Infinity,
-            groundMask))
+        if (CurrentPhase ==
+            PlacementPhase.Aiming)
         {
-            int cost =
-                GetCost(CurrentState);
+            // ----------------------------------------------------
+            // Revalidate EVERYTHING.
+            // ----------------------------------------------------
+
+            CheckPlacement();
 
 
-            bones -= cost;
-
-            OnBonesChanged?.Invoke(bones);
-
-
-            PlacementUIManager.Instance
-                .ShowSkeletonCreated(
-                    CurrentState.ToString()
-                        .Replace("Placing", ""),
-                    cost
-                );
-
-
-            GameObject prefab =
-                GetSelectedPrefab();
-
-
-            if (prefab == null)
-                return;
-
-
-            GameObject unit =
-                Instantiate(
-                    prefab,
-                    hit.point,
-                    GetObjectiveRotation(hit.point)
-                );
-
-
-            SkeletonControls skeleton =
-                unit.GetComponent<SkeletonControls>();
-
-
-            if (skeleton != null)
+            if (!validPath)
             {
-                skeleton.SetPreparationMode(true);
+                canPlace =
+                    false;
+
+                UpdateGhostMaterial();
+
+                UpdateRotationTargetColor(false);
+
+                ShowPlacementError();
+
+                return;
             }
+
+
+            if (!canPlace)
+            {
+                UpdateRotationTargetColor(false);
+
+                ShowPlacementError();
+
+                return;
+            }
+
+
+            // ----------------------------------------------------
+            // LOCK ROTATION
+            // ----------------------------------------------------
+
+            lockedGhostRotation =
+                currentGhost.transform.rotation;
+
+
+            // ----------------------------------------------------
+            // FINALIZE
+            // ----------------------------------------------------
+
+            FinalizeSkeletonPlacement();
+
+
+            // ----------------------------------------------------
+            // SAFETY DELAY
+            // ----------------------------------------------------
+
+            clickCooldownTimer =
+                clickSafetyDelay;
+        }
+    }
+
+
+    // ============================================================
+    // FINALIZE SKELETON
+    // ============================================================
+
+    private void FinalizeSkeletonPlacement()
+    {
+        int cost =
+            GetCost(CurrentState);
+
+
+        // --------------------------------------------------------
+        // SPEND BONES
+        // --------------------------------------------------------
+
+        bones -= cost;
+
+
+        OnBonesChanged?.Invoke(
+            bones
+        );
+
+
+        // --------------------------------------------------------
+        // UI
+        // --------------------------------------------------------
+
+        PlacementUIManager.Instance
+            .ShowSkeletonCreated(
+                CurrentState
+                    .ToString()
+                    .Replace(
+                        "Placing",
+                        ""
+                    ),
+                cost
+            );
+
+
+        // --------------------------------------------------------
+        // PREFAB
+        // --------------------------------------------------------
+
+        GameObject prefab =
+            GetSelectedPrefab();
+
+
+        if (prefab == null)
+            return;
+
+
+        // --------------------------------------------------------
+        // CREATE ACTUAL UNIT
+        // --------------------------------------------------------
+
+        GameObject unit =
+            Instantiate(
+                prefab,
+                lockedGhostPosition,
+                lockedGhostRotation
+            );
+
+
+        // --------------------------------------------------------
+        // PREPARATION MODE
+        // --------------------------------------------------------
+
+        UnitMovement skeleton =
+            unit.GetComponent<UnitMovement>();
+
+
+        if (skeleton != null)
+        {
+            skeleton.SetPreparationMode(
+                true
+            );
         }
 
 
-        cam.ShakeCamera(0.2f, 0.15f);
+        // --------------------------------------------------------
+        // CAMERA SHAKE
+        // --------------------------------------------------------
+
+        cam.ShakeCamera(
+            0.2f,
+            0.15f
+        );
+
+
+        // --------------------------------------------------------
+        // REMOVE COMPLETED PATH
+        // --------------------------------------------------------
+
+        validPath =
+            false;
+
+
+        if (pathVisualizer != null)
+        {
+            pathVisualizer.HidePath();
+        }
+
+
+        // --------------------------------------------------------
+        // REMOVE TARGET PARTICLE
+        // --------------------------------------------------------
+
+        HideRotationTarget();
+
+
+        // --------------------------------------------------------
+        // NEW GHOST
+        // --------------------------------------------------------
+
+        CurrentPhase =
+            PlacementPhase.Positioning;
+
+
+        CreateGhost();
     }
 
+
+    // ============================================================
+    // PLACEMENT ERROR
+    // ============================================================
+
+    private void ShowPlacementError()
+    {
+        if (!hasEnoughBones)
+        {
+            PlacementUIManager.Instance
+                .ShowNotEnoughBones();
+        }
+        else if (!validPosition)
+        {
+            PlacementUIManager.Instance
+                .ShowInvalidPlacement();
+        }
+        else if (!validPath)
+        {
+            PlacementUIManager.Instance
+                .ShowInvalidPlacement();
+        }
+    }
+
+
+    // ============================================================
+    // PREFABS
+    // ============================================================
 
     private GameObject GetSelectedPrefab()
     {
@@ -583,9 +1618,14 @@ public class SkeletonPlacementManager : MonoBehaviour
                 return soulweaverPrefab;
         }
 
+
         return null;
     }
 
+
+    // ============================================================
+    // OBJECTIVE ROTATION
+    // ============================================================
 
     public Quaternion GetObjectiveRotation(
         Vector3 spawnPosition)
@@ -603,14 +1643,16 @@ public class SkeletonPlacementManager : MonoBehaviour
             spawnPosition;
 
 
-        direction.y = 0;
+        direction.y = 0f;
 
 
         if (direction == Vector3.zero)
             return Quaternion.identity;
 
 
-        return Quaternion.LookRotation(direction);
+        return Quaternion.LookRotation(
+            direction
+        );
     }
 
 
@@ -618,7 +1660,8 @@ public class SkeletonPlacementManager : MonoBehaviour
     // UTILITY
     // ============================================================
 
-    public int GetCost(PlacementState state)
+    public int GetCost(
+        PlacementState state)
     {
         switch (state)
         {
@@ -632,6 +1675,7 @@ public class SkeletonPlacementManager : MonoBehaviour
                 return soulweaverCost;
         }
 
+
         return 0;
     }
 
@@ -643,10 +1687,13 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
         PointerEventData pointerData =
-            new PointerEventData(EventSystem.current)
+            new PointerEventData(
+                EventSystem.current
+            )
             {
                 position =
-                    input.RTS.Point.ReadValue<Vector2>()
+                    input.RTS.Point
+                        .ReadValue<Vector2>()
             };
 
 
