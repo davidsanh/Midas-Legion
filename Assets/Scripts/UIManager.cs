@@ -1,7 +1,7 @@
 using System.Collections;
 using UnityEngine;
 
-public class GameUIManager : MonoBehaviour
+public class UIManager : MonoBehaviour
 {
     [Header("Animation")]
     [SerializeField] private RectTransform topPanel;

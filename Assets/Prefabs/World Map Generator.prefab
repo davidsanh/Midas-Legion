@@ -50,9 +50,9 @@ MonoBehaviour:
   globalMask: {fileID: 2800000, guid: d8312c5a0eb8ff6479b7879ed78a3e5b, type: 3}
   globalMaskThreshold: 0.5
   bathymetryMap: {fileID: 2800000, guid: e9e1826d62a35b643be5cec1d5962eee, type: 3}
-  oceanDepthScale: 0.03
+  oceanDepthScale: 0.04
   resolution: 568
-  coastSubdivisionIterations: 2
+  coastSubdivisionIterations: 3
   coastThreshold: 0.5
   worldSize: 2
   heightScale: 0.2

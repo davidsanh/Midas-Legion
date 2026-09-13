@@ -2,10 +2,6 @@ Shader "Midas/WorldLandShader"
 {
     Properties
     {
-        // ========================================================
-        // TEXTURES
-        // ========================================================
-
         [Header(Textures)]
 
         _TerrainTexture
@@ -26,10 +22,12 @@ Shader "Midas/WorldLandShader"
             2D
         ) = "black" {}
 
+        _NightTexture
+        (
+            "Night Texture",
+            2D
+        ) = "black" {}
 
-        // ========================================================
-        // TERRAIN TEXTURE
-        // ========================================================
 
         [Header(Terrain Texture)]
 
@@ -64,10 +62,6 @@ Shader "Midas/WorldLandShader"
         ) = 0
 
 
-        // ========================================================
-        // TERRAIN HEIGHT
-        // ========================================================
-
         [Header(Terrain Height)]
 
         _TerrainHeightMin
@@ -82,10 +76,6 @@ Shader "Midas/WorldLandShader"
             Float
         ) = 1
 
-
-        // ========================================================
-        // MOUNTAINS
-        // ========================================================
 
         [Header(Mountains)]
 
@@ -114,10 +104,6 @@ Shader "Midas/WorldLandShader"
         ) = 1
 
 
-        // ========================================================
-        // SNOW
-        // ========================================================
-
         [Header(Snow)]
 
         _SnowColor
@@ -144,10 +130,6 @@ Shader "Midas/WorldLandShader"
             Range(0, 1)
         ) = 1
 
-
-        // ========================================================
-        // INNER COAST
-        // ========================================================
 
         [Header(Inner Coast)]
 
@@ -176,10 +158,6 @@ Shader "Midas/WorldLandShader"
         ) = (0.35, 0.65, 0.75, 1)
 
 
-        // ========================================================
-        // LIGHTING
-        // ========================================================
-
         [Header(Lighting)]
 
         _NormalStrength
@@ -192,6 +170,20 @@ Shader "Midas/WorldLandShader"
         (
             "Lighting Strength",
             Range(0, 2)
+        ) = 1
+
+
+
+        _DayNightTransition
+        (
+            "Day Night Feather",
+            Float
+        ) = 5
+
+        _NightTextureStrength
+        (
+            "Night Texture Strength",
+            Range(0, 1)
         ) = 1
     }
 
@@ -226,10 +218,6 @@ Shader "Midas/WorldLandShader"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
 
-            // ====================================================
-            // TEXTURES
-            // ====================================================
-
             TEXTURE2D(_TerrainTexture);
             SAMPLER(sampler_TerrainTexture);
 
@@ -239,12 +227,11 @@ Shader "Midas/WorldLandShader"
             TEXTURE2D(_CoastDistance);
             SAMPLER(sampler_CoastDistance);
 
+            TEXTURE2D(_NightTexture);
+            SAMPLER(sampler_NightTexture);
+
             float4 _TerrainTexture_TexelSize;
 
-
-            // ====================================================
-            // MATERIAL
-            // ====================================================
 
             CBUFFER_START(UnityPerMaterial)
 
@@ -276,12 +263,15 @@ Shader "Midas/WorldLandShader"
                 float _NormalStrength;
                 float _LightingStrength;
 
+                float _DayNightTransition;
+                float _NightTextureStrength;
+
             CBUFFER_END
 
 
-            // ====================================================
-            // STRUCTS
-            // ====================================================
+            float4 _SunPositionWS;
+            float4 _MoonPositionWS;
+
 
             struct Attributes
             {
@@ -307,10 +297,6 @@ Shader "Midas/WorldLandShader"
                 float3 bitangentWS : TEXCOORD4;
             };
 
-
-            // ====================================================
-            // VERTEX
-            // ====================================================
 
             Varyings vert(
                 Attributes input
@@ -356,10 +342,6 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // TERRAIN HEIGHT
-            // ====================================================
-
             float SampleTerrainHeight(
                 float3 positionWS
             )
@@ -384,10 +366,6 @@ Shader "Midas/WorldLandShader"
                 );
             }
 
-
-            // ====================================================
-            // NORMAL MAP
-            // ====================================================
 
             float3 SampleTerrainNormal(
                 float2 uv
@@ -425,10 +403,6 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // TERRAIN TEXTURE BLUR
-            // ====================================================
-
             float3 SampleTerrainTextureBlurred(
                 float2 uv
             )
@@ -436,10 +410,6 @@ Shader "Midas/WorldLandShader"
                 float blur =
                     _TerrainTextureBlur;
 
-
-                // ------------------------------------------------
-                // No blur
-                // ------------------------------------------------
 
                 if (blur <= 0.001)
                 {
@@ -450,10 +420,6 @@ Shader "Midas/WorldLandShader"
                     ).rgb;
                 }
 
-
-                // ------------------------------------------------
-                // Blur offset
-                // ------------------------------------------------
 
                 float2 offset =
                     _TerrainTexture_TexelSize.xy *
@@ -469,10 +435,6 @@ Shader "Midas/WorldLandShader"
                     );
 
 
-                // ------------------------------------------------
-                // Center
-                // ------------------------------------------------
-
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -482,10 +444,6 @@ Shader "Midas/WorldLandShader"
                     4.0;
 
 
-                // ------------------------------------------------
-                // Cardinal directions
-                // ------------------------------------------------
-
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -509,6 +467,7 @@ Shader "Midas/WorldLandShader"
                         )
                     ).rgb *
                     2.0;
+
 
                 color +=
                     SAMPLE_TEXTURE2D(
@@ -534,10 +493,6 @@ Shader "Midas/WorldLandShader"
                     ).rgb *
                     2.0;
 
-
-                // ------------------------------------------------
-                // Diagonals
-                // ------------------------------------------------
 
                 color +=
                     SAMPLE_TEXTURE2D(
@@ -588,10 +543,6 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // TERRAIN TEXTURE PROCESSING
-            // ====================================================
-
             float3 ProcessTerrainTexture(
                 float2 uv
             )
@@ -602,17 +553,9 @@ Shader "Midas/WorldLandShader"
                     );
 
 
-                // ------------------------------------------------
-                // BRIGHTNESS
-                // ------------------------------------------------
-
                 textureColor *=
                     _TerrainTextureBrightness;
 
-
-                // ------------------------------------------------
-                // CONTRAST
-                // ------------------------------------------------
 
                 textureColor =
                     (
@@ -625,10 +568,6 @@ Shader "Midas/WorldLandShader"
                     0.5;
 
 
-                // ------------------------------------------------
-                // SATURATION
-                // ------------------------------------------------
-
                 float luminance =
                     dot(
                         textureColor,
@@ -639,12 +578,14 @@ Shader "Midas/WorldLandShader"
                         )
                     );
 
+
                 float3 grayscale =
                     float3(
                         luminance,
                         luminance,
                         luminance
                     );
+
 
                 textureColor =
                     lerp(
@@ -660,10 +601,6 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // BASE LAND COLOR
-            // ====================================================
-
             float3 GetLandBiomeColor(
                 float height
             )
@@ -676,10 +613,6 @@ Shader "Midas/WorldLandShader"
                     );
 
 
-                // ------------------------------------------------
-                // MOUNTAINS
-                // ------------------------------------------------
-
                 float mountain =
                     smoothstep(
                         _MountainStart -
@@ -691,8 +624,10 @@ Shader "Midas/WorldLandShader"
                         height
                     );
 
+
                 mountain *=
                     _MountainStrength;
+
 
                 color =
                     lerp(
@@ -702,10 +637,6 @@ Shader "Midas/WorldLandShader"
                         mountain
                     );
 
-
-                // ------------------------------------------------
-                // SNOW
-                // ------------------------------------------------
 
                 float snow =
                     smoothstep(
@@ -718,8 +649,10 @@ Shader "Midas/WorldLandShader"
                         height
                     );
 
+
                 snow *=
                     _SnowStrength;
+
 
                 color =
                     lerp(
@@ -733,10 +666,6 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // INNER COAST
-            // ====================================================
-
             float GetInnerCoastEffect(
                 float2 uv
             )
@@ -747,6 +676,7 @@ Shader "Midas/WorldLandShader"
                 float2 uvDy =
                     ddy(uv);
 
+
                 float2 stepX =
                     normalize(
                         uvDx
@@ -755,6 +685,7 @@ Shader "Midas/WorldLandShader"
                         length(uvDx),
                         0.000001
                     );
+
 
                 float2 stepY =
                     normalize(
@@ -765,11 +696,13 @@ Shader "Midas/WorldLandShader"
                         0.000001
                     );
 
+
                 float width =
                     max(
                         _CoastInnerWidth,
                         0.0001
                     );
+
 
                 float sampleStep =
                     max(
@@ -780,6 +713,7 @@ Shader "Midas/WorldLandShader"
                         0.0001
                     );
 
+
                 float sampleCount =
                     clamp(
                         ceil(
@@ -789,6 +723,7 @@ Shader "Midas/WorldLandShader"
                         1.0,
                         8.0
                     );
+
 
                 float coastFound =
                     0.0;
@@ -818,6 +753,7 @@ Shader "Midas/WorldLandShader"
                         stepX *
                         (float)i;
 
+
                     float2 offsetY =
                         stepY *
                         (float)i;
@@ -831,6 +767,7 @@ Shader "Midas/WorldLandShader"
                             offsetX
                         ).r;
 
+
                     float sampleRight =
                         SAMPLE_TEXTURE2D(
                             _CoastDistance,
@@ -839,6 +776,7 @@ Shader "Midas/WorldLandShader"
                             offsetX
                         ).r;
 
+
                     float sampleDown =
                         SAMPLE_TEXTURE2D(
                             _CoastDistance,
@@ -846,6 +784,7 @@ Shader "Midas/WorldLandShader"
                             uv -
                             offsetY
                         ).r;
+
 
                     float sampleUp =
                         SAMPLE_TEXTURE2D(
@@ -863,6 +802,7 @@ Shader "Midas/WorldLandShader"
                             sampleLeft
                         );
 
+
                     float rightCoast =
                         smoothstep(
                             0.75,
@@ -870,12 +810,14 @@ Shader "Midas/WorldLandShader"
                             sampleRight
                         );
 
+
                     float downCoast =
                         smoothstep(
                             0.75,
                             0.95,
                             sampleDown
                         );
+
 
                     float upCoast =
                         smoothstep(
@@ -937,27 +879,86 @@ Shader "Midas/WorldLandShader"
             }
 
 
-            // ====================================================
-            // FRAGMENT
-            // ====================================================
+            float GetDayNightBlend(
+                float3 positionWS
+            )
+            {
+                float3 sunPosition =
+                    _SunPositionWS.xyz;
+
+
+                float3 moonPosition =
+                    _MoonPositionWS.xyz;
+
+
+                float3 sunToMoon =
+                    moonPosition -
+                    sunPosition;
+
+
+                float distance =
+                    length(
+                        sunToMoon
+                    );
+
+
+                if (distance <= 0.0001)
+                {
+                    return 0.0;
+                }
+
+
+                float3 direction =
+                    sunToMoon /
+                    distance;
+
+
+                float3 midpoint =
+                    (
+                        sunPosition +
+                        moonPosition
+                    ) *
+                    0.5;
+
+
+                float signedPosition =
+                    dot(
+                        positionWS -
+                        midpoint,
+                        direction
+                    );
+
+
+                float feather =
+                    max(
+                        _DayNightTransition,
+                        0.0001
+                    );
+
+
+                float nightBlend =
+                    smoothstep(
+                        -feather,
+                        feather,
+                        signedPosition
+                    );
+
+
+                return saturate(
+                    nightBlend
+                );
+            }
+
 
             half4 frag(
                 Varyings input
             ) : SV_Target
             {
-                // =================================================
-                // TERRAIN HEIGHT
-                // =================================================
-
                 float height =
                     SampleTerrainHeight(
                         input.positionWS
                     );
 
-
-                // =================================================
-                // INNER COAST
-                // =================================================
 
                 float innerCoast =
                     GetInnerCoastEffect(
@@ -987,10 +988,6 @@ Shader "Midas/WorldLandShader"
                     );
 
 
-                // =================================================
-                // BIOME
-                // =================================================
-
                 float3 biomeColor =
                     GetLandBiomeColor(
                         height
@@ -1004,10 +1001,6 @@ Shader "Midas/WorldLandShader"
                         landBlend
                     );
 
-
-                // =================================================
-                // TERRAIN TEXTURE
-                // =================================================
 
                 float3 terrainTexture =
                     ProcessTerrainTexture(
@@ -1023,10 +1016,6 @@ Shader "Midas/WorldLandShader"
                         _TerrainTextureStrength
                     );
 
-
-                // =================================================
-                // NORMAL MAP
-                // =================================================
 
                 float3 normalTS =
                     SampleTerrainNormal(
@@ -1050,10 +1039,6 @@ Shader "Midas/WorldLandShader"
                         input.normalWS
                     );
 
-
-                // =================================================
-                // LIGHTING
-                // =================================================
 
                 Light mainLight =
                     GetMainLight();
@@ -1081,13 +1066,43 @@ Shader "Midas/WorldLandShader"
                     );
 
 
-                float3 finalColor =
+                float3 dayColor =
                     diffuse +
                     ambient;
 
 
-                finalColor *=
+                dayColor *=
                     _LightingStrength;
+
+
+                float3 nightTexture =
+                    SAMPLE_TEXTURE2D(
+                        _NightTexture,
+                        sampler_NightTexture,
+                        input.uv
+                    ).rgb;
+
+
+                float3 nightColor =
+                    lerp(
+                        dayColor,
+                        nightTexture,
+                        _NightTextureStrength
+                    );
+
+
+                float nightBlend =
+                    GetDayNightBlend(
+                        input.positionWS
+                    );
+
+
+                float3 finalColor =
+                    lerp(
+                        dayColor,
+                        nightColor,
+                        nightBlend
+                    );
 
 
                 return half4(
