@@ -4,32 +4,23 @@ using UnityEngine;
 [ExecuteAlways]
 public class UnitTextureVariation : MonoBehaviour
 {
-    // ============================================================
-    // TEXTURE OPTIONS
-    // ============================================================
+    [Header("Variation")]
+    [Tooltip("If enabled, this script will apply random textures and accessories.")]
+    [SerializeField]
+    private bool runVariation = true;
 
     [Header("Texture Options")]
-    [Tooltip("Textures randomly selected for both _Texture01 and _Texture02.")]
+    [Tooltip("Textures randomly selected for _Texture01 and _Texture02.")]
     [SerializeField]
     private List<Texture2D> textureOptions = new List<Texture2D>();
 
-
-    // ============================================================
-    // RENDERER
-    // ============================================================
-
     [Header("Renderer")]
-    [Tooltip("Renderer using the texture variation shader.")]
+    [Tooltip("Renderer using the Unit Shader.")]
     [SerializeField]
     private Renderer targetRenderer;
 
-
-    // ============================================================
-    // HAT OPTIONS
-    // ============================================================
-
     [Header("Hat Options")]
-    [Tooltip("Chance that this Commoner receives a hat.")]
+    [Tooltip("Chance that this unit receives a hat.")]
     [Range(0f, 100f)]
     [SerializeField]
     private float hatChance = 50f;
@@ -38,13 +29,8 @@ public class UnitTextureVariation : MonoBehaviour
     [SerializeField]
     private List<GameObject> hatOptions = new List<GameObject>();
 
-
-    // ============================================================
-    // BAG OPTIONS
-    // ============================================================
-
     [Header("Bag Options")]
-    [Tooltip("Chance that this Commoner receives a bag.")]
+    [Tooltip("Chance that this unit receives a bag.")]
     [Range(0f, 100f)]
     [SerializeField]
     private float bagChance = 50f;
@@ -53,13 +39,8 @@ public class UnitTextureVariation : MonoBehaviour
     [SerializeField]
     private List<GameObject> bagOptions = new List<GameObject>();
 
-
-    // ============================================================
-    // TOOL OPTIONS
-    // ============================================================
-
     [Header("Tool Options")]
-    [Tooltip("Chance that this Commoner receives a tool.")]
+    [Tooltip("Chance that this unit receives a tool.")]
     [Range(0f, 100f)]
     [SerializeField]
     private float toolChance = 30f;
@@ -68,54 +49,30 @@ public class UnitTextureVariation : MonoBehaviour
     [SerializeField]
     private List<GameObject> toolOptions = new List<GameObject>();
 
-
-    // ============================================================
-    // SHADER PROPERTIES
-    // ============================================================
-
     private static readonly int Texture01Property =
         Shader.PropertyToID("_Texture01");
 
     private static readonly int Texture02Property =
         Shader.PropertyToID("_Texture02");
 
-
-    // ============================================================
-    // PROPERTY BLOCK
-    // ============================================================
-
-    private MaterialPropertyBlock propertyBlock;
-
-
-    // ============================================================
-    // ENABLE
-    // ============================================================
-
     private void OnEnable()
     {
+        if (!runVariation)
+            return;
+
         ApplyRandomVariation();
     }
 
-
-    // ============================================================
-    // APPLY RANDOM VARIATION
-    // ============================================================
-
     private void ApplyRandomVariation()
     {
+        if (!runVariation)
+            return;
+
         ApplyRandomTextures();
-
         ApplyRandomHat();
-
         ApplyRandomBag();
-
         ApplyRandomTool();
     }
-
-
-    // ============================================================
-    // TEXTURES
-    // ============================================================
 
     private void ApplyRandomTextures()
     {
@@ -125,183 +82,141 @@ public class UnitTextureVariation : MonoBehaviour
         if (textureOptions == null || textureOptions.Count == 0)
             return;
 
-        if (propertyBlock == null)
-            propertyBlock = new MaterialPropertyBlock();
+        List<Texture2D> validTextures = new List<Texture2D>();
 
+        foreach (Texture2D texture in textureOptions)
+        {
+            if (texture != null)
+                validTextures.Add(texture);
+        }
 
-        // --------------------------------------------------------
-        // GET EXISTING PROPERTY BLOCK
-        // --------------------------------------------------------
+        if (validTextures.Count == 0)
+            return;
 
-        targetRenderer.GetPropertyBlock(propertyBlock);
+        Material material;
 
+        if (Application.isPlaying)
+        {
+            material = targetRenderer.material;
+        }
+        else
+        {
+            material = targetRenderer.sharedMaterial;
+        }
 
-        // --------------------------------------------------------
-        // RANDOM TEXTURE 01
-        // --------------------------------------------------------
+        if (material == null)
+            return;
+
+        if (!material.HasProperty(Texture01Property))
+        {
+            Debug.LogWarning(
+                "UnitTextureVariation: Target material does not have _Texture01.",
+                this
+            );
+
+            return;
+        }
+
+        if (!material.HasProperty(Texture02Property))
+        {
+            Debug.LogWarning(
+                "UnitTextureVariation: Target material does not have _Texture02.",
+                this
+            );
+
+            return;
+        }
 
         Texture2D randomTexture01 =
-            textureOptions[
-                Random.Range(0, textureOptions.Count)
-            ];
-
-
-        // --------------------------------------------------------
-        // RANDOM TEXTURE 02
-        // --------------------------------------------------------
+            validTextures[Random.Range(0, validTextures.Count)];
 
         Texture2D randomTexture02 =
-            textureOptions[
-                Random.Range(0, textureOptions.Count)
-            ];
+            validTextures[Random.Range(0, validTextures.Count)];
 
-
-        // --------------------------------------------------------
-        // ASSIGN
-        // --------------------------------------------------------
-
-        propertyBlock.SetTexture(
+        material.SetTexture(
             Texture01Property,
             randomTexture01
         );
 
-        propertyBlock.SetTexture(
+        material.SetTexture(
             Texture02Property,
             randomTexture02
         );
-
-
-        // --------------------------------------------------------
-        // APPLY
-        // --------------------------------------------------------
-
-        targetRenderer.SetPropertyBlock(propertyBlock);
     }
-
-
-    // ============================================================
-    // HAT
-    // ============================================================
 
     private void ApplyRandomHat()
     {
         DisableAll(hatOptions);
 
-
         if (hatOptions == null || hatOptions.Count == 0)
             return;
-
-
-        // --------------------------------------------------------
-        // CHANCE ROLL
-        // --------------------------------------------------------
 
         if (Random.Range(0f, 100f) >= hatChance)
             return;
 
-
-        // --------------------------------------------------------
-        // RANDOM HAT
-        // --------------------------------------------------------
-
-        int randomIndex =
-            Random.Range(0, hatOptions.Count);
-
-
-        GameObject selectedHat =
-            hatOptions[randomIndex];
-
+        GameObject selectedHat = GetRandomValidObject(hatOptions);
 
         if (selectedHat != null)
             selectedHat.SetActive(true);
     }
 
-
-    // ============================================================
-    // BAG
-    // ============================================================
-
     private void ApplyRandomBag()
     {
         DisableAll(bagOptions);
 
-
         if (bagOptions == null || bagOptions.Count == 0)
             return;
-
-
-        // --------------------------------------------------------
-        // CHANCE ROLL
-        // --------------------------------------------------------
 
         if (Random.Range(0f, 100f) >= bagChance)
             return;
 
-
-        // --------------------------------------------------------
-        // RANDOM BAG
-        // --------------------------------------------------------
-
-        int randomIndex =
-            Random.Range(0, bagOptions.Count);
-
-
-        GameObject selectedBag =
-            bagOptions[randomIndex];
-
+        GameObject selectedBag = GetRandomValidObject(bagOptions);
 
         if (selectedBag != null)
             selectedBag.SetActive(true);
     }
 
-
-    // ============================================================
-    // TOOL
-    // ============================================================
-
     private void ApplyRandomTool()
     {
         DisableAll(toolOptions);
 
-
         if (toolOptions == null || toolOptions.Count == 0)
             return;
-
-
-        // --------------------------------------------------------
-        // CHANCE ROLL
-        // --------------------------------------------------------
 
         if (Random.Range(0f, 100f) >= toolChance)
             return;
 
-
-        // --------------------------------------------------------
-        // RANDOM TOOL
-        // --------------------------------------------------------
-
-        int randomIndex =
-            Random.Range(0, toolOptions.Count);
-
-
-        GameObject selectedTool =
-            toolOptions[randomIndex];
-
+        GameObject selectedTool = GetRandomValidObject(toolOptions);
 
         if (selectedTool != null)
             selectedTool.SetActive(true);
     }
 
+    private GameObject GetRandomValidObject(List<GameObject> options)
+    {
+        if (options == null || options.Count == 0)
+            return null;
 
-    // ============================================================
-    // DISABLE ALL
-    // ============================================================
+        List<GameObject> validObjects = new List<GameObject>();
+
+        foreach (GameObject option in options)
+        {
+            if (option != null)
+                validObjects.Add(option);
+        }
+
+        if (validObjects.Count == 0)
+            return null;
+
+        return validObjects[
+            Random.Range(0, validObjects.Count)
+        ];
+    }
 
     private void DisableAll(List<GameObject> options)
     {
         if (options == null)
             return;
-
 
         foreach (GameObject option in options)
         {

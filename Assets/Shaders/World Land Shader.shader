@@ -173,6 +173,7 @@ Shader "Midas/WorldLandShader"
         ) = 1
 
 
+        [Header(Day Night)]
 
         _DayNightTransition
         (
@@ -214,6 +215,11 @@ Shader "Midas/WorldLandShader"
             #pragma fragment frag
             #pragma target 4.5
 
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_SCREEN
+
+
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -229,6 +235,7 @@ Shader "Midas/WorldLandShader"
 
             TEXTURE2D(_NightTexture);
             SAMPLER(sampler_NightTexture);
+
 
             float4 _TerrainTexture_TexelSize;
 
@@ -269,8 +276,8 @@ Shader "Midas/WorldLandShader"
             CBUFFER_END
 
 
-            float4 _SunPositionWS;
-            float4 _MoonPositionWS;
+            float4 _DayNightPositionWS;
+            float4 _DayNightDirectionWS;
 
 
             struct Attributes
@@ -295,6 +302,8 @@ Shader "Midas/WorldLandShader"
                 float3 tangentWS : TEXCOORD3;
 
                 float3 bitangentWS : TEXCOORD4;
+
+                float4 shadowCoord : TEXCOORD5;
             };
 
 
@@ -304,32 +313,40 @@ Shader "Midas/WorldLandShader"
             {
                 Varyings output;
 
+
                 VertexPositionInputs positionInputs =
                     GetVertexPositionInputs(
                         input.positionOS.xyz
                     );
+
 
                 VertexNormalInputs normalInputs =
                     GetVertexNormalInputs(
                         input.normalOS
                     );
 
+
                 output.positionHCS =
                     positionInputs.positionCS;
+
 
                 output.positionWS =
                     positionInputs.positionWS;
 
+
                 output.normalWS =
                     normalInputs.normalWS;
 
+
                 output.uv =
                     input.uv;
+
 
                 output.tangentWS =
                     TransformObjectToWorldDir(
                         input.tangentOS.xyz
                     );
+
 
                 output.bitangentWS =
                     cross(
@@ -337,6 +354,13 @@ Shader "Midas/WorldLandShader"
                         output.tangentWS
                     ) *
                     input.tangentOS.w;
+
+
+                output.shadowCoord =
+                    GetShadowCoord(
+                        positionInputs
+                    );
+
 
                 return output;
             }
@@ -353,6 +377,7 @@ Shader "Midas/WorldLandShader"
                         0.0001
                     );
 
+
                 float normalizedHeight =
                     (
                         positionWS.y -
@@ -360,6 +385,7 @@ Shader "Midas/WorldLandShader"
                     )
                     /
                     heightRange;
+
 
                 return saturate(
                     normalizedHeight
@@ -378,13 +404,16 @@ Shader "Midas/WorldLandShader"
                         uv
                     );
 
+
                 float3 normalTS =
                     UnpackNormal(
                         normalSample
                     );
 
+
                 normalTS.xy *=
                     _NormalStrength;
+
 
                 normalTS.z =
                     sqrt(
@@ -396,6 +425,7 @@ Shader "Midas/WorldLandShader"
                             )
                         )
                     );
+
 
                 return normalize(
                     normalTS
@@ -456,6 +486,7 @@ Shader "Midas/WorldLandShader"
                     ).rgb *
                     2.0;
 
+
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -481,6 +512,7 @@ Shader "Midas/WorldLandShader"
                     ).rgb *
                     2.0;
 
+
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -505,6 +537,7 @@ Shader "Midas/WorldLandShader"
                         )
                     ).rgb;
 
+
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -516,6 +549,7 @@ Shader "Midas/WorldLandShader"
                         )
                     ).rgb;
 
+
                 color +=
                     SAMPLE_TEXTURE2D(
                         _TerrainTexture,
@@ -526,6 +560,7 @@ Shader "Midas/WorldLandShader"
                             offset.y
                         )
                     ).rgb;
+
 
                 color +=
                     SAMPLE_TEXTURE2D(
@@ -672,6 +707,7 @@ Shader "Midas/WorldLandShader"
             {
                 float2 uvDx =
                     ddx(uv);
+
 
                 float2 uvDy =
                     ddy(uv);
@@ -883,48 +919,16 @@ Shader "Midas/WorldLandShader"
                 float3 positionWS
             )
             {
-                float3 sunPosition =
-                    _SunPositionWS.xyz;
-
-
-                float3 moonPosition =
-                    _MoonPositionWS.xyz;
-
-
-                float3 sunToMoon =
-                    moonPosition -
-                    sunPosition;
-
-
-                float distance =
-                    length(
-                        sunToMoon
-                    );
-
-
-                if (distance <= 0.0001)
-                {
-                    return 0.0;
-                }
-
-
                 float3 direction =
-                    sunToMoon /
-                    distance;
-
-
-                float3 midpoint =
-                    (
-                        sunPosition +
-                        moonPosition
-                    ) *
-                    0.5;
+                    normalize(
+                        _DayNightDirectionWS.xyz
+                    );
 
 
                 float signedPosition =
                     dot(
                         positionWS -
-                        midpoint,
+                        _DayNightPositionWS.xyz,
                         direction
                     );
 
@@ -1041,7 +1045,9 @@ Shader "Midas/WorldLandShader"
 
 
                 Light mainLight =
-                    GetMainLight();
+                    GetMainLight(
+                        input.shadowCoord
+                    );
 
 
                 float NdotL =
@@ -1053,17 +1059,35 @@ Shader "Midas/WorldLandShader"
                     );
 
 
+                float shadowAttenuation =
+                    mainLight.shadowAttenuation;
+
+
+                float nightBlend =
+                    GetDayNightBlend(
+                        input.positionWS
+                    );
+
+
+                float dayBlend =
+                    1.0 -
+                    nightBlend;
+
+
                 float3 diffuse =
                     landColor *
                     mainLight.color *
-                    NdotL;
+                    NdotL *
+                    shadowAttenuation *
+                    dayBlend;
 
 
                 float3 ambient =
                     landColor *
                     SampleSH(
                         normalWS
-                    );
+                    ) *
+                    dayBlend;
 
 
                 float3 dayColor =
@@ -1088,12 +1112,6 @@ Shader "Midas/WorldLandShader"
                         dayColor,
                         nightTexture,
                         _NightTextureStrength
-                    );
-
-
-                float nightBlend =
-                    GetDayNightBlend(
-                        input.positionWS
                     );
 
 

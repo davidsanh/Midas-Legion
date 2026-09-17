@@ -2,77 +2,187 @@ Shader "Midas/World Clouds"
 {
     Properties
     {
-        [Header(Cloud Texture)]
+        [Header(Cloud)]
 
-        _CloudTexture ("Cloud Texture", 2D) = "black" {}
+        _CloudTexture
+        (
+            "Cloud Texture",
+            2D
+        ) = "white" {}
+
+        _CloudColor
+        (
+            "Cloud Color",
+            Color
+        ) = (1,1,1,1)
+
+        _CloudOpacity
+        (
+            "Cloud Opacity",
+            Range(0,1)
+        ) = 1
+
+        _LayerOpacity
+        (
+            "Layer Opacity",
+            Range(0,1)
+        ) = 1
+
+        _LayerNoiseOffset
+        (
+            "Layer Noise Offset",
+            Float
+        ) = 0
 
 
         [Header(Global Mask)]
 
-        _GlobalMask ("Global Mask", 2D) = "white" {}
+        _GlobalMask
+        (
+            "Global Mask",
+            2D
+        ) = "white" {}
 
-        _GlobalMaskThreshold ("Global Mask Threshold", Range(0,1)) = 0.5
-
-
-        [Header(Cloud Appearance)]
-
-        _CloudColor ("Cloud Color", Color) = (1,1,1,1)
-
-        _CloudOpacity ("Cloud Opacity", Range(0,1)) = 0.8
-
-
-        [Header(Cloud Layers)]
-
-        _LayerOpacity ("Layer Opacity", Range(0,1)) = 1.0
-
-        _LayerNoiseOffset ("Layer Noise Offset", Float) = 0.0
+        _GlobalMaskThreshold
+        (
+            "Global Mask Threshold",
+            Range(0,1)
+        ) = 0.5
 
 
-        [Header(Cloud Density)]
+        [Header(Cloud Shape)]
 
-        _CloudThreshold ("Cloud Threshold", Range(0,1)) = 0.5
+        _CloudThreshold
+        (
+            "Cloud Threshold",
+            Range(0,1)
+        ) = 0.5
 
-        _CloudSoftness ("Cloud Softness", Range(0.001,1)) = 0.15
+        _CloudSoftness
+        (
+            "Cloud Softness",
+            Range(0.001,1)
+        ) = 0.2
 
-        _CloudContrast ("Cloud Contrast", Range(0.1,5)) = 1.0
+        _CloudContrast
+        (
+            "Cloud Contrast",
+            Range(0.1,5)
+        ) = 1
 
 
         [Header(Noise A)]
 
-        _NoiseTextureA ("Noise Texture A", 2D) = "gray" {}
+        _NoiseA
+        (
+            "Noise A",
+            2D
+        ) = "white" {}
 
-        _NoiseTilingA ("Noise A Tiling", Range(0.1,20)) = 2.0
+        _NoiseATiling
+        (
+            "Noise A Tiling",
+            Float
+        ) = 1
 
-        _NoiseSpeedA ("Noise A Speed", Range(-0.05,0.05)) = 0.002
+        _NoiseASpeed
+        (
+            "Noise A Speed",
+            Vector
+        ) = (0.01,0.01,0,0)
 
-        _NoiseStrengthA ("Noise A Strength", Range(0,1)) = 0.5
+        _NoiseAStrength
+        (
+            "Noise A Strength",
+            Range(0,1)
+        ) = 0.25
 
 
         [Header(Noise B)]
 
-        _NoiseTextureB ("Noise Texture B", 2D) = "gray" {}
+        _NoiseB
+        (
+            "Noise B",
+            2D
+        ) = "white" {}
 
-        _NoiseTilingB ("Noise B Tiling", Range(0.1,50)) = 8.0
+        _NoiseBTiling
+        (
+            "Noise B Tiling",
+            Float
+        ) = 1
 
-        _NoiseSpeedB ("Noise B Speed", Range(-0.05,0.05)) = -0.004
+        _NoiseBSpeed
+        (
+            "Noise B Speed",
+            Vector
+        ) = (-0.01,0.01,0,0)
 
-        _NoiseStrengthB ("Noise B Strength", Range(0,1)) = 0.25
+        _NoiseBStrength
+        (
+            "Noise B Strength",
+            Range(0,1)
+        ) = 0.25
 
 
-        [Header(Noise Blend)]
+        [Header(Noise)]
 
-        _NoiseBlend ("Noise Blend", Range(0,1)) = 0.5
+        _NoiseBlend
+        (
+            "Noise Blend",
+            Range(0,1)
+        ) = 0.5
 
-        _NoiseContrast ("Noise Contrast", Range(0.1,5)) = 1.0
+        _NoiseContrast
+        (
+            "Noise Contrast",
+            Range(0.1,5)
+        ) = 1
 
 
         [Header(Lighting)]
 
-        _SunDirection ("Sun Direction", Vector) = (0,1,0,0)
+        _SunStrength
+        (
+            "Sun Strength",
+            Range(0,5)
+        ) = 1
 
-        _SunStrength ("Sun Strength", Range(0,2)) = 1.0
+        _AmbientStrength
+        (
+            "Ambient Strength",
+            Range(0,2)
+        ) = 0.5
 
-        _AmbientStrength ("Ambient Strength", Range(0,1)) = 0.35
+
+        [Header(Day Night)]
+
+        _DayNightTransition
+        (
+            "Day Night Transition",
+            Float
+        ) = 5
+
+        _NightBrightness
+        (
+            "Night Brightness",
+            Range(0,1)
+        ) = 0.25
+
+        _NightContrast
+        (
+            "Night Contrast",
+            Range(0,2)
+        ) = 1
+
+
+        [Header(Cloud Shadows)]
+
+        _CloudShadowThreshold
+        (
+            "Cloud Shadow Threshold",
+            Range(0,1)
+        ) = 0.25
     }
 
 
@@ -80,15 +190,21 @@ Shader "Midas/World Clouds"
     {
         Tags
         {
-            "RenderType"="Transparent"
-            "Queue"="Transparent"
-            "RenderPipeline"="UniversalPipeline"
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent"
+            "RenderPipeline" = "UniversalPipeline"
         }
 
 
         Pass
         {
-            Name "Clouds"
+            Name "Forward"
+
+            Tags
+            {
+                "LightMode" = "UniversalForward"
+            }
+
 
             Blend SrcAlpha OneMinusSrcAlpha
 
@@ -99,12 +215,12 @@ Shader "Midas/World Clouds"
 
             HLSLPROGRAM
 
-            #pragma vertex Vert
-
-            #pragma fragment Frag
+            #pragma vertex vert
+            #pragma fragment frag
 
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
 
             struct Attributes
@@ -112,8 +228,6 @@ Shader "Midas/World Clouds"
                 float4 positionOS : POSITION;
 
                 float2 uv : TEXCOORD0;
-
-                float3 normalOS : NORMAL;
             };
 
 
@@ -121,162 +235,203 @@ Shader "Midas/World Clouds"
             {
                 float4 positionHCS : SV_POSITION;
 
-                float2 cloudUV : TEXCOORD0;
+                float2 uv : TEXCOORD0;
 
-                float2 worldUV : TEXCOORD1;
+                float3 positionWS : TEXCOORD1;
 
-                float3 normalWS : TEXCOORD2;
+                float2 worldUV : TEXCOORD2;
             };
 
 
             TEXTURE2D(_CloudTexture);
-
             SAMPLER(sampler_CloudTexture);
 
-
             TEXTURE2D(_GlobalMask);
-
             SAMPLER(sampler_GlobalMask);
 
+            TEXTURE2D(_NoiseA);
+            SAMPLER(sampler_NoiseA);
 
-            TEXTURE2D(_NoiseTextureA);
-
-            SAMPLER(sampler_NoiseTextureA);
-
-
-            TEXTURE2D(_NoiseTextureB);
-
-            SAMPLER(sampler_NoiseTextureB);
+            TEXTURE2D(_NoiseB);
+            SAMPLER(sampler_NoiseB);
 
 
             CBUFFER_START(UnityPerMaterial)
 
                 float4 _CloudTexture_ST;
 
-
-                float4 _GlobalMask_ST;
-
-                float _GlobalMaskThreshold;
-
-
                 float4 _CloudColor;
 
                 float _CloudOpacity;
-
-
                 float _LayerOpacity;
-
                 float _LayerNoiseOffset;
 
+                float _GlobalMaskThreshold;
 
                 float _CloudThreshold;
-
                 float _CloudSoftness;
-
                 float _CloudContrast;
 
+                float _NoiseATiling;
+                float4 _NoiseASpeed;
+                float _NoiseAStrength;
 
-                float _NoiseTilingA;
-
-                float _NoiseSpeedA;
-
-                float _NoiseStrengthA;
-
-
-                float _NoiseTilingB;
-
-                float _NoiseSpeedB;
-
-                float _NoiseStrengthB;
-
+                float _NoiseBTiling;
+                float4 _NoiseBSpeed;
+                float _NoiseBStrength;
 
                 float _NoiseBlend;
-
                 float _NoiseContrast;
 
-
-                float4 _SunDirection;
-
                 float _SunStrength;
-
                 float _AmbientStrength;
+
+                float _DayNightTransition;
+                float _NightBrightness;
+                float _NightContrast;
+
+                float _CloudShadowThreshold;
 
             CBUFFER_END
 
 
-            Varyings Vert(
-                Attributes IN)
+            float4 _DayNightPositionWS;
+            float4 _DayNightDirectionWS;
+
+
+            Varyings vert(
+                Attributes input
+            )
             {
-                Varyings OUT;
+                Varyings output =
+                    (Varyings)0;
 
 
                 VertexPositionInputs positionInputs =
                     GetVertexPositionInputs(
-                        IN.positionOS.xyz
+                        input.positionOS.xyz
                     );
 
 
-                VertexNormalInputs normalInputs =
-                    GetVertexNormalInputs(
-                        IN.normalOS
-                    );
-
-
-                OUT.positionHCS =
+                output.positionHCS =
                     positionInputs.positionCS;
 
 
-                OUT.cloudUV =
+                output.positionWS =
+                    positionInputs.positionWS;
+
+
+                output.uv =
+                    input.uv;
+
+
+                output.worldUV =
+                    input.uv;
+
+
+                return output;
+            }
+
+
+            float GetDayNightBlend(
+                float3 positionWS
+            )
+            {
+                float3 direction =
+                    normalize(
+                        _DayNightDirectionWS.xyz
+                    );
+
+
+                float signedPosition =
+                    dot(
+                        positionWS -
+                        _DayNightPositionWS.xyz,
+                        direction
+                    );
+
+
+                float feather =
+                    max(
+                        _DayNightTransition,
+                        0.0001
+                    );
+
+
+                float nightBlend =
+                    smoothstep(
+                        -feather,
+                        feather,
+                        signedPosition
+                    );
+
+
+                return saturate(
+                    nightBlend
+                );
+            }
+
+
+            float3 ApplyNightBrightness(
+                float3 color,
+                float nightBlend
+            )
+            {
+                float brightness =
+                    lerp(
+                        1.0,
+                        _NightBrightness,
+                        nightBlend
+                    );
+
+
+                float contrast =
+                    lerp(
+                        1.0,
+                        _NightContrast,
+                        nightBlend
+                    );
+
+
+                color =
+                    (
+                        color -
+                        0.5
+                    )
+                    *
+                    contrast
+                    +
+                    0.5;
+
+
+                color *=
+                    brightness;
+
+
+                return saturate(
+                    color
+                );
+            }
+
+
+            float GetCloudDensity(
+                float2 uv
+            )
+            {
+                float2 cloudUV =
                     TRANSFORM_TEX(
-                        IN.uv,
+                        uv,
                         _CloudTexture
                     );
 
 
-                OUT.worldUV =
-                    IN.uv;
-
-
-                OUT.normalWS =
-                    normalize(
-                        normalInputs.normalWS
-                    );
-
-
-                return OUT;
-            }
-
-
-            half4 Frag(
-                Varyings IN,
-                bool isFrontFace : SV_IsFrontFace) : SV_Target
-            {
-                float3 normalWS =
-                    normalize(
-                        IN.normalWS
-                    );
-
-
-                if (!isFrontFace)
-                {
-                    normalWS *= -1.0;
-                }
-
-
-                // =================================================
-                // BASE CLOUD MAP
-                // =================================================
-
-                float2 cloudUV =
-                    IN.cloudUV;
-
-
-                cloudUV.x +=
-                    _Time.y * 0.001;
-
-
                 cloudUV.x +=
                     _LayerNoiseOffset;
+
+
+                cloudUV.x +=
+                    _Time.y *
+                    0.001;
 
 
                 cloudUV.x =
@@ -285,7 +440,7 @@ Shader "Midas/World Clouds"
                     );
 
 
-                float cloudValue =
+                float cloud =
                     SAMPLE_TEXTURE2D(
                         _CloudTexture,
                         sampler_CloudTexture,
@@ -293,87 +448,48 @@ Shader "Midas/World Clouds"
                     ).r;
 
 
-                cloudValue =
-                    saturate(
-                        cloudValue
-                    );
-
-
-                cloudValue =
+                cloud =
                     pow(
-                        cloudValue,
+                        saturate(cloud),
                         _CloudContrast
                     );
 
 
-                // =================================================
-                // NOISE A
-                // =================================================
-
-                float2 noiseUVA =
-                    IN.cloudUV *
-                    _NoiseTilingA;
-
-
-                noiseUVA.x +=
-                    _Time.y *
-                    _NoiseSpeedA;
-
-
-                noiseUVA.x +=
-                    _LayerNoiseOffset;
-
-
                 float noiseA =
                     SAMPLE_TEXTURE2D(
-                        _NoiseTextureA,
-                        sampler_NoiseTextureA,
-                        noiseUVA
+                        _NoiseA,
+                        sampler_NoiseA,
+                        cloudUV *
+                        _NoiseATiling +
+                        _Time.y *
+                        _NoiseASpeed.xy
                     ).r;
-
-
-                noiseA =
-                    saturate(
-                        noiseA
-                    );
-
-
-                // =================================================
-                // NOISE B
-                // =================================================
-
-                float2 noiseUVB =
-                    IN.cloudUV *
-                    _NoiseTilingB;
-
-
-                noiseUVB.x +=
-                    _Time.y *
-                    _NoiseSpeedB;
-
-
-                noiseUVB.x +=
-                    _LayerNoiseOffset *
-                    1.37;
 
 
                 float noiseB =
                     SAMPLE_TEXTURE2D(
-                        _NoiseTextureB,
-                        sampler_NoiseTextureB,
-                        noiseUVB
+                        _NoiseB,
+                        sampler_NoiseB,
+                        cloudUV *
+                        _NoiseBTiling +
+                        _Time.y *
+                        _NoiseBSpeed.xy
                     ).r;
 
 
-                noiseB =
-                    saturate(
-                        noiseB
+                noiseA =
+                    pow(
+                        saturate(noiseA),
+                        _NoiseContrast
                     );
 
 
-                // =================================================
-                // BLEND NOISE
-                // =================================================
+                noiseB =
+                    pow(
+                        saturate(noiseB),
+                        _NoiseContrast
+                    );
+
 
                 float noise =
                     lerp(
@@ -383,115 +499,80 @@ Shader "Midas/World Clouds"
                     );
 
 
-                noise =
-                    pow(
-                        noise,
-                        _NoiseContrast
-                    );
-
-
-                // =================================================
-                // APPLY NOISE
-                // =================================================
-
-                float noiseEffect =
+                float noiseStrength =
                     lerp(
-                        1.0,
-                        noise,
-                        _NoiseStrengthA
+                        _NoiseAStrength,
+                        _NoiseBStrength,
+                        _NoiseBlend
                     );
 
 
-                noiseEffect *=
+                cloud =
                     lerp(
-                        1.0,
-                        noise,
-                        _NoiseStrengthB
+                        cloud,
+                        cloud * noise,
+                        noiseStrength
                     );
 
 
-                cloudValue *=
-                    noiseEffect;
+                float cloudMin =
+                    _CloudThreshold -
+                    _CloudSoftness;
 
 
-                // =================================================
-                // CLOUD THRESHOLD
-                // =================================================
+                float cloudMax =
+                    _CloudThreshold +
+                    _CloudSoftness;
 
-                float cloud =
+
+                cloud =
                     smoothstep(
-                        _CloudThreshold -
-                        _CloudSoftness,
-
-                        _CloudThreshold +
-                        _CloudSoftness,
-
-                        cloudValue
+                        cloudMin,
+                        cloudMax,
+                        cloud
                     );
 
 
-                // =================================================
-                // GLOBAL MASK
-                // =================================================
+                return saturate(
+                    cloud
+                );
+            }
 
-                float globalMask =
+
+            float GetGlobalMask(
+                float2 uv
+            )
+            {
+                float mask =
                     SAMPLE_TEXTURE2D(
                         _GlobalMask,
                         sampler_GlobalMask,
-                        IN.worldUV
+                        uv
                     ).r;
 
 
-                globalMask =
-                    step(
-                        _GlobalMaskThreshold,
-                        globalMask
+                return step(
+                    _GlobalMaskThreshold,
+                    mask
+                );
+            }
+
+
+            half4 frag(
+                Varyings input
+            ) : SV_Target
+            {
+                float cloud =
+                    GetCloudDensity(
+                        input.uv
                     );
 
 
-                // =================================================
-                // LIGHTING
-                // =================================================
-
-                float3 sunDirection =
-                    normalize(
-                        _SunDirection.xyz
+                float globalMask =
+                    GetGlobalMask(
+                        input.worldUV
                     );
 
-
-                float sun =
-                    saturate(
-                        dot(
-                            normalWS,
-                            sunDirection
-                        )
-                    );
-
-
-                sun =
-                    lerp(
-                        _AmbientStrength,
-                        1.0,
-                        sun
-                    );
-
-
-                sun *=
-                    _SunStrength;
-
-
-                // =================================================
-                // FINAL COLOR
-                // =================================================
-
-                float3 color =
-                    _CloudColor.rgb *
-                    sun;
-
-
-                // =================================================
-                // FINAL ALPHA
-                // =================================================
 
                 float alpha =
                     cloud *
@@ -500,12 +581,408 @@ Shader "Midas/World Clouds"
                     globalMask;
 
 
+                float3 normalWS =
+                    float3(
+                        0,
+                        1,
+                        0
+                    );
+
+
+                Light mainLight =
+                    GetMainLight();
+
+
+                float NdotL =
+                    saturate(
+                        dot(
+                            normalWS,
+                            mainLight.direction
+                        )
+                    );
+
+
+                float3 sunLighting =
+                    mainLight.color *
+                    NdotL *
+                    _SunStrength;
+
+
+                float3 ambientLighting =
+                    SampleSH(
+                        normalWS
+                    )
+                    *
+                    _AmbientStrength;
+
+
+                float3 lighting =
+                    sunLighting +
+                    ambientLighting;
+
+
+                float3 finalColor =
+                    _CloudColor.rgb *
+                    lighting;
+
+
+                float nightBlend =
+                    GetDayNightBlend(
+                        input.positionWS
+                    );
+
+
+                finalColor =
+                    ApplyNightBrightness(
+                        finalColor,
+                        nightBlend
+                    );
+
+
                 return half4(
-                    color,
+                    saturate(finalColor),
                     alpha
                 );
             }
 
+            ENDHLSL
+        }
+
+
+        Pass
+        {
+            Name "ShadowCaster"
+
+            Tags
+            {
+                "LightMode" = "ShadowCaster"
+            }
+
+
+            ZWrite On
+
+            ZTest LEqual
+
+            Cull Off
+
+
+            HLSLPROGRAM
+
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+
+            struct ShadowAttributes
+            {
+                float4 positionOS : POSITION;
+
+                float3 normalOS : NORMAL;
+
+                float2 uv : TEXCOORD0;
+            };
+
+
+            struct ShadowVaryings
+            {
+                float4 positionCS : SV_POSITION;
+
+                float2 uv : TEXCOORD0;
+            };
+
+
+            TEXTURE2D(_CloudTexture);
+            SAMPLER(sampler_CloudTexture);
+
+            TEXTURE2D(_GlobalMask);
+            SAMPLER(sampler_GlobalMask);
+
+            TEXTURE2D(_NoiseA);
+            SAMPLER(sampler_NoiseA);
+
+            TEXTURE2D(_NoiseB);
+            SAMPLER(sampler_NoiseB);
+
+
+            CBUFFER_START(UnityPerMaterial)
+
+                float4 _CloudTexture_ST;
+
+                float _CloudOpacity;
+                float _LayerOpacity;
+                float _LayerNoiseOffset;
+
+                float _GlobalMaskThreshold;
+
+                float _CloudThreshold;
+                float _CloudSoftness;
+                float _CloudContrast;
+
+                float _NoiseATiling;
+                float4 _NoiseASpeed;
+                float _NoiseAStrength;
+
+                float _NoiseBTiling;
+                float4 _NoiseBSpeed;
+                float _NoiseBStrength;
+
+                float _NoiseBlend;
+                float _NoiseContrast;
+
+                float _CloudShadowThreshold;
+
+            CBUFFER_END
+
+
+            ShadowVaryings ShadowVert(
+                ShadowAttributes input
+            )
+            {
+                ShadowVaryings output =
+                    (ShadowVaryings)0;
+
+
+                VertexPositionInputs positionInputs =
+                    GetVertexPositionInputs(
+                        input.positionOS.xyz
+                    );
+
+
+                VertexNormalInputs normalInputs =
+                    GetVertexNormalInputs(
+                        input.normalOS
+                    );
+
+
+                float3 positionWS =
+                    positionInputs.positionWS;
+
+
+                float3 normalWS =
+                    normalInputs.normalWS;
+
+
+                float shadowBias =
+                    0.005;
+
+
+                positionWS +=
+                    normalWS *
+                    shadowBias;
+
+
+                output.positionCS =
+                    TransformWorldToHClip(
+                        positionWS
+                    );
+
+
+                #if UNITY_REVERSED_Z
+
+                    output.positionCS.z =
+                        min(
+                            output.positionCS.z,
+                            output.positionCS.w *
+                            UNITY_NEAR_CLIP_VALUE
+                        );
+
+                #else
+
+                    output.positionCS.z =
+                        max(
+                            output.positionCS.z,
+                            output.positionCS.w *
+                            UNITY_NEAR_CLIP_VALUE
+                        );
+
+                #endif
+
+
+                output.uv =
+                    input.uv;
+
+
+                return output;
+            }
+
+
+            float GetShadowCloudDensity(
+                float2 uv
+            )
+            {
+                float2 cloudUV =
+                    TRANSFORM_TEX(
+                        uv,
+                        _CloudTexture
+                    );
+
+
+                cloudUV.x +=
+                    _LayerNoiseOffset;
+
+
+                cloudUV.x +=
+                    _Time.y *
+                    0.001;
+
+
+                cloudUV.x =
+                    frac(
+                        cloudUV.x
+                    );
+
+
+                float cloud =
+                    SAMPLE_TEXTURE2D(
+                        _CloudTexture,
+                        sampler_CloudTexture,
+                        cloudUV
+                    ).r;
+
+
+                cloud =
+                    pow(
+                        saturate(cloud),
+                        _CloudContrast
+                    );
+
+
+                float noiseA =
+                    SAMPLE_TEXTURE2D(
+                        _NoiseA,
+                        sampler_NoiseA,
+                        cloudUV *
+                        _NoiseATiling +
+                        _Time.y *
+                        _NoiseASpeed.xy
+                    ).r;
+
+
+                float noiseB =
+                    SAMPLE_TEXTURE2D(
+                        _NoiseB,
+                        sampler_NoiseB,
+                        cloudUV *
+                        _NoiseBTiling +
+                        _Time.y *
+                        _NoiseBSpeed.xy
+                    ).r;
+
+
+                noiseA =
+                    pow(
+                        saturate(noiseA),
+                        _NoiseContrast
+                    );
+
+
+                noiseB =
+                    pow(
+                        saturate(noiseB),
+                        _NoiseContrast
+                    );
+
+
+                float noise =
+                    lerp(
+                        noiseA,
+                        noiseB,
+                        _NoiseBlend
+                    );
+
+
+                float noiseStrength =
+                    lerp(
+                        _NoiseAStrength,
+                        _NoiseBStrength,
+                        _NoiseBlend
+                    );
+
+
+                cloud =
+                    lerp(
+                        cloud,
+                        cloud * noise,
+                        noiseStrength
+                    );
+
+
+                float cloudMin =
+                    _CloudThreshold -
+                    _CloudSoftness;
+
+
+                float cloudMax =
+                    _CloudThreshold +
+                    _CloudSoftness;
+
+
+                cloud =
+                    smoothstep(
+                        cloudMin,
+                        cloudMax,
+                        cloud
+                    );
+
+
+                return saturate(
+                    cloud
+                );
+            }
+
+
+            float GetShadowGlobalMask(
+                float2 uv
+            )
+            {
+                float mask =
+                    SAMPLE_TEXTURE2D(
+                        _GlobalMask,
+                        sampler_GlobalMask,
+                        uv
+                    ).r;
+
+
+                return step(
+                    _GlobalMaskThreshold,
+                    mask
+                );
+            }
+
+
+            half4 ShadowFrag(
+                ShadowVaryings input
+            ) : SV_TARGET
+            {
+                float cloud =
+                    GetShadowCloudDensity(
+                        input.uv
+                    );
+
+
+                float globalMask =
+                    GetShadowGlobalMask(
+                        input.uv
+                    );
+
+
+                float cloudAlpha =
+                    cloud *
+                    _CloudOpacity *
+                    _LayerOpacity *
+                    globalMask;
+
+
+                clip(
+                    cloudAlpha -
+                    _CloudShadowThreshold
+                );
+
+
+                return 0;
+            }
 
             ENDHLSL
         }

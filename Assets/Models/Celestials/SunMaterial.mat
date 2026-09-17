@@ -107,12 +107,12 @@ Material:
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
-    - _FlameOpacity: 1
-    - _FlameScale: 5
-    - _FlameSoftness: 0.197
-    - _FlameSpeedX: 1
+    - _FlameOpacity: 0.176
+    - _FlameScale: 0.5
+    - _FlameSoftness: 0.441
+    - _FlameSpeedX: 0.01
     - _FlameSpeedY: 0.05
-    - _FlameStrength: 10
+    - _FlameStrength: 6.92
     - _FlameThreshold: 0.652
     - _GlossMapScale: 1
     - _Glossiness: 0.5
@@ -127,9 +127,9 @@ Material:
     - _RimNoiseInfluence: 0.5
     - _RimNoiseScale: 1
     - _RimPower: 0.1
-    - _RimSoftness: 0.373
-    - _RimSpeedX: 1
-    - _RimSpeedY: 1
+    - _RimSoftness: 0.332
+    - _RimSpeedX: 0.1
+    - _RimSpeedY: 0.1
     - _RimStrength: 10
     - _Smoothness: 0.658
     - _SmoothnessTextureChannel: 0

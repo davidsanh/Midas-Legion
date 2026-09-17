@@ -154,6 +154,7 @@ Material:
     - _CoastWidth: 0.01
     - _Cull: 2
     - _Cutoff: 0.5
+    - _DayNightTransition: 2
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
@@ -167,6 +168,8 @@ Material:
     - _MountainBlend: 0.001
     - _MountainStart: 0
     - _MountainStrength: 1
+    - _NightBrightness: 0.166
+    - _NightContrast: 1.52
     - _NoiseBlend: 0.5
     - _NoiseContrast: 1
     - _NoiseSpeedA: 0.002

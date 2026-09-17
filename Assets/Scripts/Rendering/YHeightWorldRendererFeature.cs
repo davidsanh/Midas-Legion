@@ -1,0 +1,120 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
+
+public class YHeightWorldRendererFeature : ScriptableRendererFeature
+{
+    [SerializeField]
+    private Material material;
+
+    [SerializeField]
+    private RenderPassEvent renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
+
+    private YHeightWorldRenderPass renderPass;
+
+    public override void Create()
+    {
+        renderPass = new YHeightWorldRenderPass(material);
+        renderPass.renderPassEvent = renderPassEvent;
+    }
+
+    public override void AddRenderPasses(
+        ScriptableRenderer renderer,
+        ref RenderingData renderingData)
+    {
+        if (material == null)
+            return;
+
+        if (renderingData.cameraData.cameraType == CameraType.Preview)
+            return;
+
+        renderer.EnqueuePass(renderPass);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        renderPass = null;
+    }
+
+    private class YHeightWorldRenderPass : ScriptableRenderPass
+    {
+        private readonly Material material;
+
+        private class PassData
+        {
+            public TextureHandle source;
+            public Material material;
+        }
+
+        public YHeightWorldRenderPass(Material material)
+        {
+            this.material = material;
+
+            profilingSampler =
+                new ProfilingSampler("Y Height World");
+        }
+
+        public override void RecordRenderGraph(
+            RenderGraph renderGraph,
+            ContextContainer frameData)
+        {
+            if (material == null)
+                return;
+
+            UniversalResourceData resourceData =
+                frameData.Get<UniversalResourceData>();
+
+            TextureHandle source =
+                resourceData.activeColorTexture;
+
+            if (!source.IsValid())
+                return;
+
+            TextureDesc sourceDesc =
+                renderGraph.GetTextureDesc(source);
+
+            sourceDesc.name = "Y Height World";
+
+            TextureHandle destination =
+                renderGraph.CreateTexture(sourceDesc);
+
+            using (var builder =
+                renderGraph.AddRasterRenderPass<PassData>(
+                    "Y Height World",
+                    out var passData,
+                    profilingSampler))
+            {
+                passData.source = source;
+                passData.material = material;
+
+                builder.UseTexture(
+                    source,
+                    AccessFlags.Read
+                );
+
+                builder.SetRenderAttachment(
+                    destination,
+                    0,
+                    AccessFlags.Write
+                );
+
+                builder.SetRenderFunc(
+                    static (PassData data, RasterGraphContext context) =>
+                    {
+                        Blitter.BlitTexture(
+                            context.cmd,
+                            data.source,
+                            new Vector4(1, 1, 0, 0),
+                            data.material,
+                            0
+                        );
+                    }
+                );
+            }
+
+            resourceData.cameraColor =
+                destination;
+        }
+    }
+}

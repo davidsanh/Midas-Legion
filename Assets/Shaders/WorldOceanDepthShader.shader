@@ -135,6 +135,27 @@ Shader "Midas/WorldOceanDepthShader"
             "Shadow Strength",
             Range(0, 1)
         ) = 1
+
+
+        [Header(Day Night)]
+
+        _DayNightTransition
+        (
+            "Day Night Transition",
+            Float
+        ) = 5
+
+        _NightBrightness
+        (
+            "Night Brightness",
+            Range(0, 1)
+        ) = 0.25
+
+        _NightContrast
+        (
+            "Night Contrast",
+            Range(0, 2)
+        ) = 1
     }
 
 
@@ -144,8 +165,6 @@ Shader "Midas/WorldOceanDepthShader"
         {
             "RenderType" = "Opaque"
             "RenderPipeline" = "UniversalPipeline"
-
-            // Depth surface renders before the transparent ocean.
             "Queue" = "Geometry"
         }
 
@@ -160,10 +179,8 @@ Shader "Midas/WorldOceanDepthShader"
             }
 
 
-            // Opaque depth surface.
             Blend One Zero
 
-            // Write this surface into the depth buffer.
             ZWrite On
 
             ZTest LEqual
@@ -176,6 +193,11 @@ Shader "Midas/WorldOceanDepthShader"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
+
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_SCREEN
+
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -213,7 +235,15 @@ Shader "Midas/WorldOceanDepthShader"
                 float _LightingStrength;
                 float _ShadowStrength;
 
+                float _DayNightTransition;
+                float _NightBrightness;
+                float _NightContrast;
+
             CBUFFER_END
+
+
+            float4 _DayNightPositionWS;
+            float4 _DayNightDirectionWS;
 
 
             struct Attributes
@@ -310,21 +340,18 @@ Shader "Midas/WorldOceanDepthShader"
                 float height
             )
             {
-                float3 color;
-
-
                 float shallowHeight =
                     _ShallowHeight;
 
+
                 float midHeight =
                     _MidHeight;
+
 
                 float deepHeight =
                     _DeepHeight;
 
 
-                // Make sure the height values are ordered
-                // correctly even if entered backwards.
                 if (shallowHeight < midHeight)
                 {
                     float temp =
@@ -387,15 +414,11 @@ Shader "Midas/WorldOceanDepthShader"
                     );
 
 
-                color =
-                    lerp(
-                        midToShallow,
-                        _ShallowColor.rgb,
-                        shallowAmount
-                    );
-
-
-                return color;
+                return lerp(
+                    midToShallow,
+                    _ShallowColor.rgb,
+                    shallowAmount
+                );
             }
 
 
@@ -557,9 +580,7 @@ Shader "Midas/WorldOceanDepthShader"
                         smoothstep(
                             1.0 -
                             fadeOut,
-
                             1.0,
-
                             coastPhase
                         );
 
@@ -653,11 +674,91 @@ Shader "Midas/WorldOceanDepthShader"
             }
 
 
+            float GetDayNightBlend(
+                float3 positionWS
+            )
+            {
+                float3 direction =
+                    normalize(
+                        _DayNightDirectionWS.xyz
+                    );
+
+
+                float signedPosition =
+                    dot(
+                        positionWS -
+                        _DayNightPositionWS.xyz,
+                        direction
+                    );
+
+
+                float feather =
+                    max(
+                        _DayNightTransition,
+                        0.0001
+                    );
+
+
+                float nightBlend =
+                    smoothstep(
+                        -feather,
+                        feather,
+                        signedPosition
+                    );
+
+
+                return saturate(
+                    nightBlend
+                );
+            }
+
+
+            float3 ApplyNightBrightness(
+                float3 color,
+                float nightBlend
+            )
+            {
+                float brightness =
+                    lerp(
+                        1.0,
+                        _NightBrightness,
+                        nightBlend
+                    );
+
+
+                float contrast =
+                    lerp(
+                        1.0,
+                        _NightContrast,
+                        nightBlend
+                    );
+
+
+                color =
+                    (
+                        color -
+                        0.5
+                    )
+                    *
+                    contrast
+                    +
+                    0.5;
+
+
+                color *=
+                    brightness;
+
+
+                return saturate(
+                    color
+                );
+            }
+
+
             half4 frag(
                 Varyings input
             ) : SV_Target
             {
-                // Use world-space Y as the bathymetry height.
                 float height =
                     input.positionWS.y;
 
@@ -751,6 +852,19 @@ Shader "Midas/WorldOceanDepthShader"
 
                 finalColor *=
                     _LightingStrength;
+
+
+                float nightBlend =
+                    GetDayNightBlend(
+                        input.positionWS
+                    );
+
+
+                finalColor =
+                    ApplyNightBrightness(
+                        finalColor,
+                        nightBlend
+                    );
 
 
                 return half4(

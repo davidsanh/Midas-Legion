@@ -22,13 +22,33 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _DetailTexture:
+        m_Texture: {fileID: 2800000, guid: 365d908eefdb0594eacfff921da94e4a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseTexture:
+        m_Texture: {fileID: 2800000, guid: 365d908eefdb0594eacfff921da94e4a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _FadeCurve: 1
-    - _FadeEndY: -5
+    - _DetailScale: 0.1
+    - _DetailSpeedX: -0.02
+    - _DetailSpeedY: -0.02
+    - _DetailStrength: 0.8
+    - _EdgeNoiseStrength: 0.326
+    - _FadeCurve: 2
+    - _FadeEndY: -1.5
     - _FadeStartY: 0
     - _FadeStrength: 1
+    - _FogOpacity: 1
+    - _NoiseContrast: 3
+    - _NoiseScale: 0.05
+    - _NoiseSpeedX: 0.05
+    - _NoiseSpeedY: 0.05
+    - _NoiseStrength: 1
+    - _TriplanarSharpness: 16
     m_Colors:
     - _FadeColor: {r: 0.6761006, g: 0.8608592, b: 1, a: 1}
   m_BuildTextureStacks: []

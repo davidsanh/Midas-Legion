@@ -198,6 +198,27 @@ Shader "Midas/WorldOceanShader"
             "Shadow Strength",
             Range(0, 1)
         ) = 1
+
+
+        [Header(Day Night)]
+
+        _DayNightTransition
+        (
+            "Day Night Transition",
+            Float
+        ) = 5
+
+        _NightBrightness
+        (
+            "Night Brightness",
+            Range(0, 1)
+        ) = 0.25
+
+        _NightContrast
+        (
+            "Night Contrast",
+            Range(0, 2)
+        ) = 1
     }
 
 
@@ -207,8 +228,6 @@ Shader "Midas/WorldOceanShader"
         {
             "RenderType" = "Transparent"
             "RenderPipeline" = "UniversalPipeline"
-
-            // Ocean sits below clouds.
             "Queue" = "Transparent"
         }
 
@@ -225,10 +244,8 @@ Shader "Midas/WorldOceanShader"
 
             Blend SrcAlpha OneMinusSrcAlpha
 
-            // Transparent surface.
             ZWrite Off
 
-            // Respect the existing scene depth.
             ZTest LEqual
 
             Cull Back
@@ -239,6 +256,11 @@ Shader "Midas/WorldOceanShader"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
+
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_SCREEN
+
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -291,7 +313,15 @@ Shader "Midas/WorldOceanShader"
 
                 float _ShadowStrength;
 
+                float _DayNightTransition;
+                float _NightBrightness;
+                float _NightContrast;
+
             CBUFFER_END
+
+
+            float4 _DayNightPositionWS;
+            float4 _DayNightDirectionWS;
 
 
             struct Attributes
@@ -684,9 +714,7 @@ Shader "Midas/WorldOceanShader"
                         smoothstep(
                             1.0 -
                             fadeOut,
-
                             1.0,
-
                             coastPhase
                         );
 
@@ -776,6 +804,87 @@ Shader "Midas/WorldOceanShader"
 
                 return normalize(
                     normalTS
+                );
+            }
+
+
+            float GetDayNightBlend(
+                float3 positionWS
+            )
+            {
+                float3 direction =
+                    normalize(
+                        _DayNightDirectionWS.xyz
+                    );
+
+
+                float signedPosition =
+                    dot(
+                        positionWS -
+                        _DayNightPositionWS.xyz,
+                        direction
+                    );
+
+
+                float feather =
+                    max(
+                        _DayNightTransition,
+                        0.0001
+                    );
+
+
+                float nightBlend =
+                    smoothstep(
+                        -feather,
+                        feather,
+                        signedPosition
+                    );
+
+
+                return saturate(
+                    nightBlend
+                );
+            }
+
+
+            float3 ApplyNightBrightness(
+                float3 color,
+                float nightBlend
+            )
+            {
+                float brightness =
+                    lerp(
+                        1.0,
+                        _NightBrightness,
+                        nightBlend
+                    );
+
+
+                float contrast =
+                    lerp(
+                        1.0,
+                        _NightContrast,
+                        nightBlend
+                    );
+
+
+                color =
+                    (
+                        color -
+                        0.5
+                    )
+                    *
+                    contrast
+                    +
+                    0.5;
+
+
+                color *=
+                    brightness;
+
+
+                return saturate(
+                    color
                 );
             }
 
@@ -873,6 +982,19 @@ Shader "Midas/WorldOceanShader"
 
                 finalColor *=
                     _LightingStrength;
+
+
+                float nightBlend =
+                    GetDayNightBlend(
+                        input.positionWS
+                    );
+
+
+                finalColor =
+                    ApplyNightBrightness(
+                        finalColor,
+                        nightBlend
+                    );
 
 
                 return half4(

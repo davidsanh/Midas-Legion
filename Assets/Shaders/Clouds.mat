@@ -31,6 +31,14 @@ Material:
         m_Texture: {fileID: 2800000, guid: d8312c5a0eb8ff6479b7879ed78a3e5b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _NoiseA:
+        m_Texture: {fileID: 2800000, guid: 365d908eefdb0594eacfff921da94e4a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseB:
+        m_Texture: {fileID: 2800000, guid: de8571e1f9ebe23469b7f7352b11c381, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _NoiseTextureA:
         m_Texture: {fileID: 2800000, guid: 30ac6994bd20c6849b65722c806dc88b, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -42,14 +50,26 @@ Material:
     m_Ints: []
     m_Floats:
     - _AmbientStrength: 0.4
+    - _BottomFade: 0.001
     - _CloudContrast: 0.52
-    - _CloudOpacity: 0.179
+    - _CloudOpacity: 1
+    - _CloudShadowThreshold: 0.01
     - _CloudSoftness: 0.351
     - _CloudSpeed: 0.001
     - _CloudThreshold: 0.555
+    - _DayNightTransition: 5
     - _GlobalMaskThreshold: 0.5
+    - _LayerCount: 1
+    - _LayerHeight: 0
     - _LayerNoiseOffset: 0
     - _LayerOpacity: 1
+    - _LayerOpacityFalloff: 0
+    - _NightBrightness: 0.07
+    - _NightContrast: 1.25
+    - _NoiseAStrength: 0.304
+    - _NoiseATiling: 15
+    - _NoiseBStrength: 0.528
+    - _NoiseBTiling: 35
     - _NoiseBlend: 0.5
     - _NoiseContrast: 1
     - _NoiseSpeedA: 0.013
@@ -58,9 +78,17 @@ Material:
     - _NoiseStrengthB: 0.2
     - _NoiseTilingA: 1
     - _NoiseTilingB: 2
-    - _SunStrength: 0.5
+    - _RaymarchSteps: 4
+    - _SunStrength: 1
+    - _TopFade: 0.001
+    - _VerticalDensity: 1.96
+    - _VolumeDensity: 5
     m_Colors:
     - _CloudColor: {r: 1, g: 1, b: 1, a: 1}
+    - _NoiseASpeed: {r: -0.4, g: 0, b: 0, a: 0}
+    - _NoiseBSpeed: {r: 0.1, g: 0.01, b: 0, a: 0}
     - _SunDirection: {r: 0, g: 1, b: 0, a: 0}
+    - _WorldMaskCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _WorldMaskSize: {r: 1000, g: 1000, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

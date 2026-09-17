@@ -284,8 +284,8 @@
     ],
     "m_VertexContext": {
         "m_Position": {
-            "x": 361.3334045410156,
-            "y": 89.33333587646485
+            "x": 125.99981689453125,
+            "y": -88.66667938232422
         },
         "m_Blocks": [
             {
@@ -301,8 +301,8 @@
     },
     "m_FragmentContext": {
         "m_Position": {
-            "x": 361.3334045410156,
-            "y": 289.33331298828127
+            "x": 90.00006103515625,
+            "y": 202.66664123535157
         },
         "m_Blocks": [
             {
@@ -789,9 +789,9 @@
         "m_Expanded": true,
         "m_Position": {
             "serializedVersion": "2",
-            "x": -2214.666748046875,
-            "y": 55.99998474121094,
-            "width": 147.33349609375,
+            "x": -1920.0,
+            "y": -9.33333969116211,
+            "width": 147.3333740234375,
             "height": 130.6666717529297
         }
     },
@@ -806,7 +806,7 @@
         "coordinates"
     ],
     "m_Precision": 0,
-    "m_PreviewExpanded": false,
+    "m_PreviewExpanded": true,
     "m_DismissedVersion": 0,
     "m_PreviewMode": 0,
     "m_CustomColors": {
@@ -891,10 +891,10 @@
         "m_Expanded": true,
         "m_Position": {
             "serializedVersion": "2",
-            "x": -1688.0,
-            "y": 202.66668701171876,
-            "width": 138.0,
-            "height": 36.0
+            "x": -1652.0,
+            "y": 103.33334350585938,
+            "width": 137.9998779296875,
+            "height": 35.99998474121094
         }
     },
     "m_Slots": [
@@ -1837,7 +1837,7 @@
         "tex2d"
     ],
     "m_Precision": 0,
-    "m_PreviewExpanded": false,
+    "m_PreviewExpanded": true,
     "m_DismissedVersion": 0,
     "m_PreviewMode": 0,
     "m_CustomColors": {

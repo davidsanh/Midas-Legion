@@ -5,20 +5,12 @@ using UnityEngine.Rendering;
 [ExecuteAlways]
 public class WorldMapGenerator : MonoBehaviour
 {
-    // ============================================================
-    // HEIGHT MAP
-    // ============================================================
-
     [Header("Height Map")]
 
     [Tooltip("Black = low terrain, White = high terrain.")]
     [SerializeField]
     private Texture2D heightMap;
 
-
-    // ============================================================
-    // LAND / OCEAN MASK
-    // ============================================================
 
     [Header("Land / Ocean Mask")]
 
@@ -27,25 +19,17 @@ public class WorldMapGenerator : MonoBehaviour
     private Texture2D landOceanMask;
 
 
-    // ============================================================
-    // GLOBAL MASK
-    // ============================================================
-
     [Header("Global Mask")]
 
     [Tooltip("Controls which areas of the entire world exist. White = keep, Black = remove.")]
     [SerializeField]
     private Texture2D globalMask;
 
-    [Tooltip("Global mask values at or above this threshold are kept. Values below it are removed.")]
+    [Tooltip("Global mask values at or above this threshold are kept.")]
     [Range(0f, 1f)]
     [SerializeField]
     private float globalMaskThreshold = 0.5f;
 
-
-    // ============================================================
-    // BATHYMETRY
-    // ============================================================
 
     [Header("Bathymetry")]
 
@@ -59,21 +43,23 @@ public class WorldMapGenerator : MonoBehaviour
     private float oceanDepthScale = 25f;
 
 
-    // ============================================================
-    // RESOLUTION
-    // ============================================================
-
     [Header("Resolution")]
 
-    [Tooltip("Base resolution used for Land, Ocean, and OceanDepth.")]
+    [Tooltip("Resolution of the Land mesh.")]
     [Range(2, 2048)]
     [SerializeField]
-    private int resolution = 256;
+    private int landResolution = 256;
 
+    [Tooltip("Resolution of the Ocean mesh.")]
+    [Range(2, 2048)]
+    [SerializeField]
+    private int oceanResolution = 256;
 
-    // ============================================================
-    // COASTLINE SUBDIVISION
-    // ============================================================
+    [Tooltip("Resolution of the Ocean Depth mesh.")]
+    [Range(2, 2048)]
+    [SerializeField]
+    private int oceanDepthResolution = 256;
+
 
     [Header("Coastline Subdivision")]
 
@@ -88,10 +74,6 @@ public class WorldMapGenerator : MonoBehaviour
     private float coastThreshold = 0.1f;
 
 
-    // ============================================================
-    // WORLD SIZE
-    // ============================================================
-
     [Header("World Size")]
 
     [Tooltip("Width and depth of the generated world.")]
@@ -99,10 +81,6 @@ public class WorldMapGenerator : MonoBehaviour
     [SerializeField]
     private float worldSize = 100f;
 
-
-    // ============================================================
-    // HEIGHT
-    // ============================================================
 
     [Header("Height")]
 
@@ -117,10 +95,6 @@ public class WorldMapGenerator : MonoBehaviour
     private float heightPower = 1f;
 
 
-    // ============================================================
-    // HEIGHT CURVE
-    // ============================================================
-
     [Header("Height Curve")]
 
     [SerializeField]
@@ -130,10 +104,6 @@ public class WorldMapGenerator : MonoBehaviour
             new Keyframe(1f, 1f)
         );
 
-
-    // ============================================================
-    // SMOOTHING
-    // ============================================================
 
     [Header("Smoothing")]
 
@@ -148,10 +118,6 @@ public class WorldMapGenerator : MonoBehaviour
     private float smoothingStrength = 0.5f;
 
 
-    // ============================================================
-    // MATERIALS
-    // ============================================================
-
     [Header("Materials")]
 
     [SerializeField]
@@ -164,27 +130,9 @@ public class WorldMapGenerator : MonoBehaviour
     private Material oceanDepthMaterial;
 
 
-    // ============================================================
-    // COASTLINE TRACKING
-    // ============================================================
-
-    /*
-     * These are the exact UVs generated when the land/ocean mask
-     * crosses 0.5.
-     *
-     * These correspond to actual coastline vertices added to the
-     * Ocean mesh.
-     *
-     * OceanDepth uses this set to prevent NASA bathymetry from
-     * affecting those coastline vertices.
-     */
     private readonly HashSet<VertexKey> oceanCoastVertices =
         new HashSet<VertexKey>();
 
-
-    // ============================================================
-    // REFERENCES
-    // ============================================================
 
     private Transform landTransform;
     private Transform oceanTransform;
@@ -204,19 +152,11 @@ public class WorldMapGenerator : MonoBehaviour
     private Mesh oceanDepthMesh;
 
 
-    // ============================================================
-    // ENABLE
-    // ============================================================
-
     private void OnEnable()
     {
         Initialize();
     }
 
-
-    // ============================================================
-    // VALIDATION
-    // ============================================================
 
     private void OnValidate()
     {
@@ -227,10 +167,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // INITIALIZATION
-    // ============================================================
-
     private void Initialize()
     {
         EnsureChildObjects();
@@ -239,14 +175,9 @@ public class WorldMapGenerator : MonoBehaviour
 
     private void EnsureChildObjects()
     {
-        landTransform =
-            GetOrCreateChild("Land");
-
-        oceanTransform =
-            GetOrCreateChild("Ocean");
-
-        oceanDepthTransform =
-            GetOrCreateChild("OceanDepth");
+        landTransform = GetOrCreateChild("Land");
+        oceanTransform = GetOrCreateChild("Ocean");
+        oceanDepthTransform = GetOrCreateChild("OceanDepth");
 
 
         landMeshFilter =
@@ -329,10 +260,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // GENERATION
-    // ============================================================
-
     [ContextMenu("Generate Terrain")]
     public void GenerateTerrain()
     {
@@ -340,42 +267,42 @@ public class WorldMapGenerator : MonoBehaviour
             return;
 
 
-        resolution =
+        landResolution =
             Mathf.Max(
                 2,
-                resolution
+                landResolution
             );
 
+        oceanResolution =
+            Mathf.Max(
+                2,
+                oceanResolution
+            );
 
-        // --------------------------------------------------------
-        // RESET COASTLINE TRACKING
-        // --------------------------------------------------------
+        oceanDepthResolution =
+            Mathf.Max(
+                2,
+                oceanDepthResolution
+            );
+
 
         oceanCoastVertices.Clear();
 
 
-        // --------------------------------------------------------
-        // CREATE LAND + OCEAN
-        // --------------------------------------------------------
-
-        CreateSurfaceMeshes(
-            out landMesh,
-            out oceanMesh
+        CreateLandMesh(
+            out landMesh
         );
 
 
-        // --------------------------------------------------------
-        // CREATE OCEAN DEPTH
-        // --------------------------------------------------------
+        CreateOceanMesh(
+            out oceanMesh
+        );
+
 
         CreateOceanDepthMesh(
             out oceanDepthMesh
         );
 
-
-        // --------------------------------------------------------
-        // ASSIGN MESHES
-        // --------------------------------------------------------
 
         landMeshFilter.sharedMesh =
             landMesh;
@@ -387,10 +314,6 @@ public class WorldMapGenerator : MonoBehaviour
             oceanDepthMesh;
 
 
-        // --------------------------------------------------------
-        // ASSIGN MATERIALS
-        // --------------------------------------------------------
-
         landMeshRenderer.sharedMaterial =
             landMaterial;
 
@@ -400,10 +323,6 @@ public class WorldMapGenerator : MonoBehaviour
         oceanDepthMeshRenderer.sharedMaterial =
             oceanDepthMaterial;
 
-
-        // --------------------------------------------------------
-        // DEBUG
-        // --------------------------------------------------------
 
         Debug.Log(
             $"WorldMapGenerator generated. " +
@@ -458,48 +377,29 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // CREATE LAND / OCEAN
-    // ============================================================
-
-    private void CreateSurfaceMeshes(
-        out Mesh land,
-        out Mesh ocean)
+    private void CreateLandMesh(
+        out Mesh mesh)
     {
-        List<Vector3> landVertices =
+        List<Vector3> vertices =
             new List<Vector3>();
 
-        List<Vector2> landUVs =
+        List<Vector2> uvs =
             new List<Vector2>();
 
-        List<int> landTriangles =
+        List<int> triangles =
             new List<int>();
 
-
-        List<Vector3> oceanVertices =
-            new List<Vector3>();
-
-        List<Vector2> oceanUVs =
-            new List<Vector2>();
-
-        List<int> oceanTriangles =
-            new List<int>();
-
-
-        Dictionary<VertexKey, int> landLookup =
-            new Dictionary<VertexKey, int>();
-
-        Dictionary<VertexKey, int> oceanLookup =
+        Dictionary<VertexKey, int> lookup =
             new Dictionary<VertexKey, int>();
 
 
         float step =
-            1f / resolution;
+            1f / landResolution;
 
 
-        for (int y = 0; y < resolution; y++)
+        for (int y = 0; y < landResolution; y++)
         {
-            for (int x = 0; x < resolution; x++)
+            for (int x = 0; x < landResolution; x++)
             {
                 Vector2 uv00 =
                     new Vector2(
@@ -526,95 +426,142 @@ public class WorldMapGenerator : MonoBehaviour
                     );
 
 
-                // ------------------------------------------------
-                // TRIANGLE 1
-                // ------------------------------------------------
-
-                ProcessSurfaceTriangle(
+                ProcessLandTriangle(
                     uv00,
                     uv01,
                     uv11,
                     0,
 
-                    landVertices,
-                    landUVs,
-                    landTriangles,
-                    landLookup,
-
-                    oceanVertices,
-                    oceanUVs,
-                    oceanTriangles,
-                    oceanLookup
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
                 );
 
 
-                // ------------------------------------------------
-                // TRIANGLE 2
-                // ------------------------------------------------
-
-                ProcessSurfaceTriangle(
+                ProcessLandTriangle(
                     uv00,
                     uv11,
                     uv10,
                     0,
 
-                    landVertices,
-                    landUVs,
-                    landTriangles,
-                    landLookup,
-
-                    oceanVertices,
-                    oceanUVs,
-                    oceanTriangles,
-                    oceanLookup
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
                 );
             }
         }
 
 
-        land =
+        mesh =
             CreateMesh(
                 "LandMesh",
-                landVertices,
-                landUVs,
-                landTriangles
-            );
-
-
-        ocean =
-            CreateMesh(
-                "OceanMesh",
-                oceanVertices,
-                oceanUVs,
-                oceanTriangles
+                vertices,
+                uvs,
+                triangles
             );
     }
 
 
-    // ============================================================
-    // PROCESS SURFACE TRIANGLE
-    // ============================================================
+    private void CreateOceanMesh(
+        out Mesh mesh)
+    {
+        List<Vector3> vertices =
+            new List<Vector3>();
 
-    private void ProcessSurfaceTriangle(
+        List<Vector2> uvs =
+            new List<Vector2>();
+
+        List<int> triangles =
+            new List<int>();
+
+        Dictionary<VertexKey, int> lookup =
+            new Dictionary<VertexKey, int>();
+
+
+        float step =
+            1f / oceanResolution;
+
+
+        for (int y = 0; y < oceanResolution; y++)
+        {
+            for (int x = 0; x < oceanResolution; x++)
+            {
+                Vector2 uv00 =
+                    new Vector2(
+                        x * step,
+                        y * step
+                    );
+
+                Vector2 uv10 =
+                    new Vector2(
+                        (x + 1) * step,
+                        y * step
+                    );
+
+                Vector2 uv01 =
+                    new Vector2(
+                        x * step,
+                        (y + 1) * step
+                    );
+
+                Vector2 uv11 =
+                    new Vector2(
+                        (x + 1) * step,
+                        (y + 1) * step
+                    );
+
+
+                ProcessOceanTriangle(
+                    uv00,
+                    uv01,
+                    uv11,
+                    0,
+
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
+                );
+
+
+                ProcessOceanTriangle(
+                    uv00,
+                    uv11,
+                    uv10,
+                    0,
+
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
+                );
+            }
+        }
+
+
+        mesh =
+            CreateMesh(
+                "OceanMesh",
+                vertices,
+                uvs,
+                triangles
+            );
+    }
+
+
+    private void ProcessLandTriangle(
         Vector2 uv0,
         Vector2 uv1,
         Vector2 uv2,
         int depth,
 
-        List<Vector3> landVertices,
-        List<Vector2> landUVs,
-        List<int> landTriangles,
-        Dictionary<VertexKey, int> landLookup,
-
-        List<Vector3> oceanVertices,
-        List<Vector2> oceanUVs,
-        List<int> oceanTriangles,
-        Dictionary<VertexKey, int> oceanLookup)
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        List<int> triangles,
+        Dictionary<VertexKey, int> lookup)
     {
-        // --------------------------------------------------------
-        // GLOBAL MASK
-        // --------------------------------------------------------
-
         float g0 =
             SampleGlobalMask(uv0);
 
@@ -625,38 +572,14 @@ public class WorldMapGenerator : MonoBehaviour
             SampleGlobalMask(uv2);
 
 
-        bool keep0 =
-            g0 >= globalMaskThreshold;
-
-        bool keep1 =
-            g1 >= globalMaskThreshold;
-
-        bool keep2 =
-            g2 >= globalMaskThreshold;
-
-
-        // --------------------------------------------------------
-        // GLOBAL MASK CLIPPING
-        // --------------------------------------------------------
-        //
-        // A triangle is retained only if all of its vertices are
-        // inside the global mask.
-        //
-        // Coastline subdivision happens before this test, meaning
-        // the global mask naturally benefits from the same base
-        // resolution/subdivision structure.
-        //
-        // --------------------------------------------------------
-
-        if (!keep0 || !keep1 || !keep2)
+        if (
+            g0 < globalMaskThreshold ||
+            g1 < globalMaskThreshold ||
+            g2 < globalMaskThreshold)
         {
             return;
         }
 
-
-        // --------------------------------------------------------
-        // LAND / OCEAN MASK
-        // --------------------------------------------------------
 
         float m0 =
             SampleMask(uv0);
@@ -697,9 +620,163 @@ public class WorldMapGenerator : MonoBehaviour
             );
 
 
-        // --------------------------------------------------------
-        // COAST SUBDIVISION
-        // --------------------------------------------------------
+        if (
+            depth < coastSubdivisionIterations &&
+            (mixed || nearCoast)
+        )
+        {
+            Vector2 uv01 =
+                (uv0 + uv1) * 0.5f;
+
+            Vector2 uv12 =
+                (uv1 + uv2) * 0.5f;
+
+            Vector2 uv20 =
+                (uv2 + uv0) * 0.5f;
+
+
+            ProcessLandTriangle(
+                uv0,
+                uv01,
+                uv20,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessLandTriangle(
+                uv01,
+                uv1,
+                uv12,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessLandTriangle(
+                uv20,
+                uv12,
+                uv2,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessLandTriangle(
+                uv01,
+                uv12,
+                uv20,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            return;
+        }
+
+
+        ClipTriangle(
+            uv0,
+            m0,
+
+            uv1,
+            m1,
+
+            uv2,
+            m2,
+
+            true,
+
+            vertices,
+            uvs,
+            triangles,
+            lookup,
+
+            null
+        );
+    }
+
+
+    private void ProcessOceanTriangle(
+        Vector2 uv0,
+        Vector2 uv1,
+        Vector2 uv2,
+        int depth,
+
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        List<int> triangles,
+        Dictionary<VertexKey, int> lookup)
+    {
+        float g0 =
+            SampleGlobalMask(uv0);
+
+        float g1 =
+            SampleGlobalMask(uv1);
+
+        float g2 =
+            SampleGlobalMask(uv2);
+
+
+        if (
+            g0 < globalMaskThreshold ||
+            g1 < globalMaskThreshold ||
+            g2 < globalMaskThreshold)
+        {
+            return;
+        }
+
+
+        float m0 =
+            SampleMask(uv0);
+
+        float m1 =
+            SampleMask(uv1);
+
+        float m2 =
+            SampleMask(uv2);
+
+
+        bool l0 =
+            m0 >= 0.5f;
+
+        bool l1 =
+            m1 >= 0.5f;
+
+        bool l2 =
+            m2 >= 0.5f;
+
+
+        bool mixed =
+            l0 != l1 ||
+            l1 != l2 ||
+            l2 != l0;
+
+
+        Vector2 center =
+            (uv0 + uv1 + uv2) / 3f;
+
+
+        bool nearCoast =
+            IsNearCoast(m0) ||
+            IsNearCoast(m1) ||
+            IsNearCoast(m2) ||
+            IsNearCoast(
+                SampleMask(center)
+            );
+
 
         if (
             depth < coastSubdivisionIterations &&
@@ -716,110 +793,57 @@ public class WorldMapGenerator : MonoBehaviour
                 (uv2 + uv0) * 0.5f;
 
 
-            ProcessSurfaceTriangle(
+            ProcessOceanTriangle(
                 uv0,
                 uv01,
                 uv20,
                 depth + 1,
 
-                landVertices,
-                landUVs,
-                landTriangles,
-                landLookup,
-
-                oceanVertices,
-                oceanUVs,
-                oceanTriangles,
-                oceanLookup
+                vertices,
+                uvs,
+                triangles,
+                lookup
             );
 
-
-            ProcessSurfaceTriangle(
+            ProcessOceanTriangle(
                 uv01,
                 uv1,
                 uv12,
                 depth + 1,
 
-                landVertices,
-                landUVs,
-                landTriangles,
-                landLookup,
-
-                oceanVertices,
-                oceanUVs,
-                oceanTriangles,
-                oceanLookup
+                vertices,
+                uvs,
+                triangles,
+                lookup
             );
 
-
-            ProcessSurfaceTriangle(
+            ProcessOceanTriangle(
                 uv20,
                 uv12,
                 uv2,
                 depth + 1,
 
-                landVertices,
-                landUVs,
-                landTriangles,
-                landLookup,
-
-                oceanVertices,
-                oceanUVs,
-                oceanTriangles,
-                oceanLookup
+                vertices,
+                uvs,
+                triangles,
+                lookup
             );
 
-
-            ProcessSurfaceTriangle(
+            ProcessOceanTriangle(
                 uv01,
                 uv12,
                 uv20,
                 depth + 1,
 
-                landVertices,
-                landUVs,
-                landTriangles,
-                landLookup,
-
-                oceanVertices,
-                oceanUVs,
-                oceanTriangles,
-                oceanLookup
+                vertices,
+                uvs,
+                triangles,
+                lookup
             );
-
 
             return;
         }
 
-
-        // --------------------------------------------------------
-        // LAND
-        // --------------------------------------------------------
-
-        ClipTriangle(
-            uv0,
-            m0,
-
-            uv1,
-            m1,
-
-            uv2,
-            m2,
-
-            true,
-
-            landVertices,
-            landUVs,
-            landTriangles,
-            landLookup,
-
-            null
-        );
-
-
-        // --------------------------------------------------------
-        // OCEAN
-        // --------------------------------------------------------
 
         ClipTriangle(
             uv0,
@@ -833,19 +857,15 @@ public class WorldMapGenerator : MonoBehaviour
 
             false,
 
-            oceanVertices,
-            oceanUVs,
-            oceanTriangles,
-            oceanLookup,
+            vertices,
+            uvs,
+            triangles,
+            lookup,
 
             oceanCoastVertices
         );
     }
 
-
-    // ============================================================
-    // CLIP TRIANGLE
-    // ============================================================
 
     private void ClipTriangle(
         Vector2 uv0,
@@ -959,10 +979,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // ADD CLIPPED VERTEX
-    // ============================================================
-
     private void AddClippedVertex(
         Vector2 uv,
         float mask,
@@ -979,10 +995,6 @@ public class WorldMapGenerator : MonoBehaviour
         }
     }
 
-
-    // ============================================================
-    // EDGE INTERSECTION
-    // ============================================================
 
     private void AddEdgeIntersection(
         Vector2 uvA,
@@ -1042,10 +1054,6 @@ public class WorldMapGenerator : MonoBehaviour
         );
 
 
-        // --------------------------------------------------------
-        // RECORD ACTUAL OCEAN COAST VERTEX
-        // --------------------------------------------------------
-
         if (
             !keepLand &&
             coastVertices != null
@@ -1059,10 +1067,6 @@ public class WorldMapGenerator : MonoBehaviour
         }
     }
 
-
-    // ============================================================
-    // REMOVE DUPLICATE POLYGON VERTICES
-    // ============================================================
 
     private void RemoveDuplicatePolygonVertices(
         List<Vector2> polygon)
@@ -1090,10 +1094,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // CREATE OCEAN DEPTH
-    // ============================================================
-
     private void CreateOceanDepthMesh(
         out Mesh mesh)
     {
@@ -1106,93 +1106,82 @@ public class WorldMapGenerator : MonoBehaviour
         List<int> triangles =
             new List<int>();
 
-
         Dictionary<VertexKey, int> lookup =
             new Dictionary<VertexKey, int>();
 
 
-        if (oceanMesh == null)
-        {
-            mesh =
-                CreateMesh(
-                    "OceanDepthMesh",
-                    vertices,
-                    uvs,
-                    triangles
-                );
+        float step =
+            1f / oceanDepthResolution;
 
-            return;
-        }
-
-
-        // --------------------------------------------------------
-        // GET OCEAN TOPOLOGY
-        // --------------------------------------------------------
-
-        Vector2[] sourceUVs =
-            oceanMesh.uv;
-
-        int[] sourceTriangles =
-            oceanMesh.triangles;
-
-
-        // --------------------------------------------------------
-        // COPY OCEAN MESH
-        // --------------------------------------------------------
-        //
-        // Ocean already contains the global mask clipping, so
-        // OceanDepth automatically inherits the exact same
-        // geographic boundaries.
-        //
-        // --------------------------------------------------------
 
         for (
-            int i = 0;
-            i < sourceTriangles.Length;
-            i += 3)
+            int y = 0;
+            y < oceanDepthResolution;
+            y++)
         {
-            Vector2 uv0 =
-                sourceUVs[
-                    sourceTriangles[i]
-                ];
+            for (
+                int x = 0;
+                x < oceanDepthResolution;
+                x++)
+            {
+                Vector2 uv00 =
+                    new Vector2(
+                        x * step,
+                        y * step
+                    );
 
-            Vector2 uv1 =
-                sourceUVs[
-                    sourceTriangles[i + 1]
-                ];
+                Vector2 uv10 =
+                    new Vector2(
+                        (x + 1) * step,
+                        y * step
+                    );
 
-            Vector2 uv2 =
-                sourceUVs[
-                    sourceTriangles[i + 2]
-                ];
+                Vector2 uv01 =
+                    new Vector2(
+                        x * step,
+                        (y + 1) * step
+                    );
+
+                Vector2 uv11 =
+                    new Vector2(
+                        (x + 1) * step,
+                        (y + 1) * step
+                    );
 
 
-            AddOceanDepthTriangle(
-                uv0,
-                uv1,
-                uv2,
+                ProcessOceanDepthTriangle(
+                    uv00,
+                    uv01,
+                    uv11,
+                    0,
 
-                vertices,
-                uvs,
-                triangles,
-                lookup
-            );
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
+                );
+
+
+                ProcessOceanDepthTriangle(
+                    uv00,
+                    uv11,
+                    uv10,
+                    0,
+
+                    vertices,
+                    uvs,
+                    triangles,
+                    lookup
+                );
+            }
         }
 
-
-        // --------------------------------------------------------
-        // APPLY BATHYMETRY
-        // --------------------------------------------------------
 
         ApplyBathymetry(
             vertices,
             uvs
         );
 
-
-        // --------------------------------------------------------
-        // CREATE FINAL MESH
-        // --------------------------------------------------------
 
         mesh =
             CreateMesh(
@@ -1204,9 +1193,163 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // APPLY BATHYMETRY
-    // ============================================================
+    private void ProcessOceanDepthTriangle(
+        Vector2 uv0,
+        Vector2 uv1,
+        Vector2 uv2,
+        int depth,
+
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        List<int> triangles,
+        Dictionary<VertexKey, int> lookup)
+    {
+        float g0 =
+            SampleGlobalMask(uv0);
+
+        float g1 =
+            SampleGlobalMask(uv1);
+
+        float g2 =
+            SampleGlobalMask(uv2);
+
+
+        if (
+            g0 < globalMaskThreshold ||
+            g1 < globalMaskThreshold ||
+            g2 < globalMaskThreshold)
+        {
+            return;
+        }
+
+
+        float m0 =
+            SampleMask(uv0);
+
+        float m1 =
+            SampleMask(uv1);
+
+        float m2 =
+            SampleMask(uv2);
+
+
+        bool l0 =
+            m0 >= 0.5f;
+
+        bool l1 =
+            m1 >= 0.5f;
+
+        bool l2 =
+            m2 >= 0.5f;
+
+
+        bool mixed =
+            l0 != l1 ||
+            l1 != l2 ||
+            l2 != l0;
+
+
+        Vector2 center =
+            (uv0 + uv1 + uv2) / 3f;
+
+
+        bool nearCoast =
+            IsNearCoast(m0) ||
+            IsNearCoast(m1) ||
+            IsNearCoast(m2) ||
+            IsNearCoast(
+                SampleMask(center)
+            );
+
+
+        if (
+            depth < coastSubdivisionIterations &&
+            (mixed || nearCoast)
+        )
+        {
+            Vector2 uv01 =
+                (uv0 + uv1) * 0.5f;
+
+            Vector2 uv12 =
+                (uv1 + uv2) * 0.5f;
+
+            Vector2 uv20 =
+                (uv2 + uv0) * 0.5f;
+
+
+            ProcessOceanDepthTriangle(
+                uv0,
+                uv01,
+                uv20,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessOceanDepthTriangle(
+                uv01,
+                uv1,
+                uv12,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessOceanDepthTriangle(
+                uv20,
+                uv12,
+                uv2,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            ProcessOceanDepthTriangle(
+                uv01,
+                uv12,
+                uv20,
+                depth + 1,
+
+                vertices,
+                uvs,
+                triangles,
+                lookup
+            );
+
+            return;
+        }
+
+
+        ClipTriangle(
+            uv0,
+            m0,
+
+            uv1,
+            m1,
+
+            uv2,
+            m2,
+
+            false,
+
+            vertices,
+            uvs,
+            triangles,
+            lookup,
+
+            oceanCoastVertices
+        );
+    }
+
 
     private void ApplyBathymetry(
         List<Vector3> vertices,
@@ -1224,10 +1367,6 @@ public class WorldMapGenerator : MonoBehaviour
                 );
 
 
-            // ----------------------------------------------------
-            // COASTLINE IS COMPLETELY LOCKED
-            // ----------------------------------------------------
-
             if (
                 oceanCoastVertices.Contains(
                     key
@@ -1238,10 +1377,6 @@ public class WorldMapGenerator : MonoBehaviour
                 continue;
             }
 
-
-            // ----------------------------------------------------
-            // NASA BATHYMETRY
-            // ----------------------------------------------------
 
             Vector3 position =
                 vertices[i];
@@ -1274,110 +1409,6 @@ public class WorldMapGenerator : MonoBehaviour
         );
     }
 
-
-    // ============================================================
-    // ADD OCEAN DEPTH TRIANGLE
-    // ============================================================
-
-    private void AddOceanDepthTriangle(
-        Vector2 uv0,
-        Vector2 uv1,
-        Vector2 uv2,
-
-        List<Vector3> vertices,
-        List<Vector2> uvs,
-        List<int> triangles,
-        Dictionary<VertexKey, int> lookup)
-    {
-        int i0 =
-            AddOceanDepthVertex(
-                uv0,
-                vertices,
-                uvs,
-                lookup
-            );
-
-        int i1 =
-            AddOceanDepthVertex(
-                uv1,
-                vertices,
-                uvs,
-                lookup
-            );
-
-        int i2 =
-            AddOceanDepthVertex(
-                uv2,
-                vertices,
-                uvs,
-                lookup
-            );
-
-
-        triangles.Add(i0);
-        triangles.Add(i1);
-        triangles.Add(i2);
-    }
-
-
-    // ============================================================
-    // ADD OCEAN DEPTH VERTEX
-    // ============================================================
-
-    private int AddOceanDepthVertex(
-        Vector2 uv,
-
-        List<Vector3> vertices,
-        List<Vector2> uvs,
-
-        Dictionary<VertexKey, int> lookup)
-    {
-        VertexKey key =
-            new VertexKey(uv);
-
-
-        if (
-            lookup.TryGetValue(
-                key,
-                out int existing)
-        )
-        {
-            return existing;
-        }
-
-
-        Vector3 position =
-            GetWorldPosition(
-                uv
-            );
-
-
-        int index =
-            vertices.Count;
-
-
-        vertices.Add(
-            position
-        );
-
-        uvs.Add(
-            uv
-        );
-
-
-        lookup.Add(
-            key,
-            index
-        );
-
-
-        return index;
-    }
-
-
-    // ============================================================
-    // ADD SURFACE TRIANGLE
-    // ============================================================
 
     private void AddTriangle(
         Vector2 uv0,
@@ -1419,10 +1450,6 @@ public class WorldMapGenerator : MonoBehaviour
         triangles.Add(i2);
     }
 
-
-    // ============================================================
-    // ADD SURFACE VERTEX
-    // ============================================================
 
     private int AddSurfaceVertex(
         Vector2 uv,
@@ -1475,10 +1502,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // WORLD POSITION
-    // ============================================================
-
     private Vector3 GetWorldPosition(
         Vector2 uv)
     {
@@ -1509,10 +1532,6 @@ public class WorldMapGenerator : MonoBehaviour
         );
     }
 
-
-    // ============================================================
-    // SAMPLE HEIGHT
-    // ============================================================
 
     private float SampleHeight(
         Vector2 uv)
@@ -1558,10 +1577,6 @@ public class WorldMapGenerator : MonoBehaviour
         );
     }
 
-
-    // ============================================================
-    // SMOOTH HEIGHT
-    // ============================================================
 
     private float SmoothHeight(
         Vector2 uv,
@@ -1634,10 +1649,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // SAMPLE LAND / OCEAN MASK
-    // ============================================================
-
     private float SampleMask(
         Vector2 uv)
     {
@@ -1648,17 +1659,9 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // SAMPLE GLOBAL MASK
-    // ============================================================
-
     private float SampleGlobalMask(
         Vector2 uv)
     {
-        // --------------------------------------------------------
-        // NO GLOBAL MASK = KEEP EVERYTHING
-        // --------------------------------------------------------
-
         if (globalMask == null)
             return 1f;
 
@@ -1669,10 +1672,6 @@ public class WorldMapGenerator : MonoBehaviour
         ).grayscale;
     }
 
-
-    // ============================================================
-    // SAMPLE BATHYMETRY
-    // ============================================================
 
     private float SampleBathymetry(
         Vector2 uv)
@@ -1688,10 +1687,6 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    // ============================================================
-    // NEAR COAST
-    // ============================================================
-
     private bool IsNearCoast(
         float maskValue)
     {
@@ -1700,10 +1695,6 @@ public class WorldMapGenerator : MonoBehaviour
         ) <= coastThreshold;
     }
 
-
-    // ============================================================
-    // CREATE MESH
-    // ============================================================
 
     private Mesh CreateMesh(
         string meshName,
@@ -1749,10 +1740,6 @@ public class WorldMapGenerator : MonoBehaviour
         return mesh;
     }
 
-
-    // ============================================================
-    // VERTEX KEY
-    // ============================================================
 
     private readonly struct VertexKey :
         System.IEquatable<VertexKey>
@@ -1808,10 +1795,6 @@ public class WorldMapGenerator : MonoBehaviour
         }
     }
 
-
-    // ============================================================
-    // ACCESSORS
-    // ============================================================
 
     public Texture2D GetHeightMap()
     {
