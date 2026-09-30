@@ -3,80 +3,528 @@ using UnityEngine;
 
 public class UIManager : MonoBehaviour
 {
-    [Header("Animation")]
+    public static UIManager Instance { get; private set; }
+
+    public enum UIState
+    {
+        Normal,
+        Archive,
+        MyLegion,
+        Achievements,
+        Settings,
+        LevelPreview
+    }
+
+    [Header("Persistent Global UI")]
     [SerializeField] private RectTransform topPanel;
     [SerializeField] private CanvasGroup fadeImage;
 
+    [Header("UI Overlay Effect")]
+    [SerializeField] private UIOverlayEffect uiOverlayEffect;
+
+    [Header("Persistent UI Panels")]
+    [SerializeField] private GameObject archivePanel;
+    [SerializeField] private GameObject myLegionPanel;
+    [SerializeField] private GameObject achievementsPanel;
+    [SerializeField] private GameObject settingsPanel;
+    [SerializeField] private GameObject levelPreviewContainer;
+    [SerializeField] private GameObject popupPanel;
+
+    [Header("Main Menu Camera")]
+    [SerializeField] private MainMenuCamera mainMenuCamera;
+
+    [Header("State")]
+    [SerializeField]
+    private UIState currentState =
+        UIState.Normal;
+
+    private GameObject currentLevelPreviewPanel;
+    private bool popupOpen;
+
     private float topStartY = 300f;
-    private float topTargetY = 0;
-    private float animationDuration = 3;
-    private float animationDelay = 1;
+    private float topTargetY = 0f;
+
+    private float animationDuration = 3f;
+    private float animationDelay = 1f;
+
     private float fadeSpeedMultiplier = 1f;
 
     private void Awake()
     {
-        // Set starting positions.
-        topPanel.anchoredPosition = new Vector2(
-            topPanel.anchoredPosition.x,
-            topStartY
-        );
+        if (
+            Instance != null &&
+            Instance != this
+        )
+        {
+            Destroy(gameObject);
+            return;
+        }
 
-        // Start with the image fully visible.
-        fadeImage.alpha = 1f;
+        Instance = this;
+
+        DontDestroyOnLoad(gameObject);
+
+        if (topPanel != null)
+        {
+            topPanel.anchoredPosition =
+                new Vector2(
+                    topPanel.anchoredPosition.x,
+                    topStartY
+                );
+        }
+
+        if (fadeImage != null)
+        {
+            fadeImage.alpha = 1f;
+        }
+
+        CloseAllPanels();
+        UpdateMainPanel();
+        UpdateOverlayEffect();
     }
 
     private void Start()
     {
-        StartCoroutine(InitializeMenu());
+        StartCoroutine(
+            InitializeMenu()
+        );
+    }
+
+    private void Update()
+    {
+        if (
+            Input.GetKeyDown(
+                KeyCode.Escape
+            )
+        )
+        {
+            HandleEscape();
+        }
     }
 
     private IEnumerator InitializeMenu()
     {
-        // Delay the entire animation.
         if (animationDelay > 0f)
-            yield return new WaitForSeconds(animationDelay);
+        {
+            yield return new WaitForSeconds(
+                animationDelay
+            );
+        }
+
+        if (topPanel == null)
+        {
+            yield break;
+        }
 
         float elapsed = 0f;
 
-        // Capture the actual starting positions.
-        Vector2 topStartPosition = topPanel.anchoredPosition;
+        Vector2 topStartPosition =
+            topPanel.anchoredPosition;
 
-        // Define the final positions.
-        Vector2 topTargetPosition = new Vector2(
-            topStartPosition.x,
-            topTargetY
-        );
+        Vector2 topTargetPosition =
+            new Vector2(
+                topStartPosition.x,
+                topTargetY
+            );
 
-        while (elapsed < animationDuration)
+        while (
+            elapsed <
+            animationDuration
+        )
         {
-            elapsed += Time.deltaTime;
+            elapsed +=
+                Time.deltaTime;
 
-            float t = elapsed / animationDuration;
+            float t =
+                elapsed /
+                animationDuration;
 
-            // Smooth ease-out.
-            t = 1f - Mathf.Pow(1f - t, 3f);
+            t =
+                1f -
+                Mathf.Pow(
+                    1f - t,
+                    3f
+                );
 
-            // TOP PANEL
-            topPanel.anchoredPosition = Vector2.Lerp(
-                topStartPosition,
-                topTargetPosition,
-                t
-            );
+            topPanel.anchoredPosition =
+                Vector2.Lerp(
+                    topStartPosition,
+                    topTargetPosition,
+                    t
+                );
 
-            // FADE IMAGE
-            float fadeT = Mathf.Clamp01(t * fadeSpeedMultiplier);
+            if (fadeImage != null)
+            {
+                float fadeT =
+                    Mathf.Clamp01(
+                        t *
+                        fadeSpeedMultiplier
+                    );
 
-            fadeImage.alpha = Mathf.Lerp(
-                1f,
-                0f,
-                fadeT
-            );
+                fadeImage.alpha =
+                    Mathf.Lerp(
+                        1f,
+                        0f,
+                        fadeT
+                    );
+            }
 
             yield return null;
         }
 
-        // Force final values.
-        topPanel.anchoredPosition = topTargetPosition;
-        fadeImage.alpha = 0f;
+        topPanel.anchoredPosition =
+            topTargetPosition;
+
+        if (fadeImage != null)
+        {
+            fadeImage.alpha = 0f;
+        }
+    }
+
+    private void HandleEscape()
+    {
+        if (popupOpen)
+        {
+            ClosePopup();
+            return;
+        }
+
+        if (
+            currentState ==
+            UIState.LevelPreview
+        )
+        {
+            CloseLevelPreview();
+            return;
+        }
+
+        if (
+            currentState !=
+            UIState.Normal
+        )
+        {
+            SetState(
+                UIState.Normal
+            );
+        }
+    }
+
+    public void SetState(
+        UIState newState
+    )
+    {
+        if (popupOpen)
+        {
+            ClosePopup();
+        }
+
+        if (
+            currentState ==
+            UIState.LevelPreview
+        )
+        {
+            CloseLevelPreview();
+        }
+
+        currentState =
+            newState;
+
+        UpdateMainPanel();
+        UpdateOverlayEffect();
+    }
+
+    private void UpdateMainPanel()
+    {
+        if (archivePanel != null)
+            archivePanel.SetActive(false);
+
+        if (myLegionPanel != null)
+            myLegionPanel.SetActive(false);
+
+        if (achievementsPanel != null)
+            achievementsPanel.SetActive(false);
+
+        if (settingsPanel != null)
+            settingsPanel.SetActive(false);
+
+        if (levelPreviewContainer != null)
+            levelPreviewContainer.SetActive(false);
+
+        switch (currentState)
+        {
+            case UIState.Normal:
+                break;
+
+            case UIState.Archive:
+
+                if (archivePanel != null)
+                    archivePanel.SetActive(true);
+
+                break;
+
+            case UIState.MyLegion:
+
+                if (myLegionPanel != null)
+                    myLegionPanel.SetActive(true);
+
+                break;
+
+            case UIState.Achievements:
+
+                if (achievementsPanel != null)
+                    achievementsPanel.SetActive(true);
+
+                break;
+
+            case UIState.Settings:
+
+                if (settingsPanel != null)
+                    settingsPanel.SetActive(true);
+
+                break;
+
+            case UIState.LevelPreview:
+
+                if (levelPreviewContainer != null)
+                    levelPreviewContainer.SetActive(true);
+
+                if (
+                    currentLevelPreviewPanel != null
+                )
+                {
+                    currentLevelPreviewPanel.SetActive(true);
+                }
+
+                break;
+        }
+    }
+
+    private void UpdateOverlayEffect()
+    {
+        if (uiOverlayEffect == null)
+        {
+            return;
+        }
+
+        bool shouldShowEffect =
+            currentState != UIState.Normal &&
+            currentState != UIState.LevelPreview;
+
+        if (popupOpen)
+        {
+            shouldShowEffect = true;
+        }
+
+        if (shouldShowEffect)
+        {
+            uiOverlayEffect.Show();
+        }
+        else
+        {
+            uiOverlayEffect.Hide();
+        }
+    }
+
+    public void OpenArchive()
+    {
+        SetState(
+            UIState.Archive
+        );
+    }
+
+    public void OpenMyLegion()
+    {
+        SetState(
+            UIState.MyLegion
+        );
+    }
+
+    public void OpenAchievements()
+    {
+        SetState(
+            UIState.Achievements
+        );
+    }
+
+    public void OpenSettings()
+    {
+        SetState(
+            UIState.Settings
+        );
+    }
+
+    public void OpenLevelPreview(
+        GameObject previewPanel,
+        Transform cameraTarget,
+        float previewZoom
+    )
+    {
+        if (previewPanel == null)
+        {
+            return;
+        }
+
+        if (cameraTarget == null)
+        {
+            Debug.LogWarning(
+                "UIManager: Level Preview Camera Target is missing."
+            );
+
+            return;
+        }
+
+        if (popupOpen)
+        {
+            ClosePopup();
+        }
+
+        if (
+            currentLevelPreviewPanel != null &&
+            currentLevelPreviewPanel != previewPanel
+        )
+        {
+            currentLevelPreviewPanel.SetActive(false);
+        }
+
+        currentLevelPreviewPanel =
+            previewPanel;
+
+        currentState =
+            UIState.LevelPreview;
+
+        if (levelPreviewContainer != null)
+        {
+            levelPreviewContainer.SetActive(true);
+        }
+
+        currentLevelPreviewPanel.SetActive(true);
+
+        UpdateOverlayEffect();
+
+        if (mainMenuCamera != null)
+        {
+            mainMenuCamera.EnterLevelPreview(
+                cameraTarget,
+                previewZoom
+            );
+        }
+        else
+        {
+            Debug.LogWarning(
+                "UIManager: Main Menu Camera reference is missing."
+            );
+        }
+    }
+
+    private void CloseLevelPreview()
+    {
+        if (
+            currentLevelPreviewPanel != null
+        )
+        {
+            currentLevelPreviewPanel.SetActive(false);
+
+            currentLevelPreviewPanel =
+                null;
+        }
+
+        if (levelPreviewContainer != null)
+        {
+            levelPreviewContainer.SetActive(false);
+        }
+
+        currentState =
+            UIState.Normal;
+
+        UpdateOverlayEffect();
+
+        if (mainMenuCamera != null)
+        {
+            mainMenuCamera.ExitLevelPreview();
+        }
+    }
+
+    public void CloseUI()
+    {
+        if (popupOpen)
+        {
+            ClosePopup();
+            return;
+        }
+
+        if (
+            currentState ==
+            UIState.LevelPreview
+        )
+        {
+            CloseLevelPreview();
+            return;
+        }
+
+        SetState(
+            UIState.Normal
+        );
+    }
+
+    public void OpenPopup()
+    {
+        if (popupPanel == null)
+        {
+            return;
+        }
+
+        popupOpen = true;
+
+        popupPanel.SetActive(true);
+
+        UpdateOverlayEffect();
+    }
+
+    public void ClosePopup()
+    {
+        popupOpen = false;
+
+        if (popupPanel != null)
+        {
+            popupPanel.SetActive(false);
+        }
+
+        UpdateOverlayEffect();
+    }
+
+    private void CloseAllPanels()
+    {
+        if (archivePanel != null)
+            archivePanel.SetActive(false);
+
+        if (myLegionPanel != null)
+            myLegionPanel.SetActive(false);
+
+        if (achievementsPanel != null)
+            achievementsPanel.SetActive(false);
+
+        if (settingsPanel != null)
+            settingsPanel.SetActive(false);
+
+        if (levelPreviewContainer != null)
+            levelPreviewContainer.SetActive(false);
+
+        if (popupPanel != null)
+            popupPanel.SetActive(false);
+
+        currentLevelPreviewPanel =
+            null;
+
+        popupOpen = false;
+    }
+
+    public UIState GetCurrentState()
+    {
+        return currentState;
+    }
+
+    public bool IsPopupOpen()
+    {
+        return popupOpen;
     }
 }
