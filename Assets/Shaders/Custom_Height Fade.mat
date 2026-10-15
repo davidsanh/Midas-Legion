@@ -39,8 +39,8 @@ Material:
     - _DetailStrength: 0.8
     - _EdgeNoiseStrength: 0.326
     - _FadeCurve: 2
-    - _FadeEndY: -1.5
-    - _FadeStartY: 0
+    - _FadeEndY: -2
+    - _FadeStartY: -0.5
     - _FadeStrength: 1
     - _FogOpacity: 1
     - _NoiseContrast: 3

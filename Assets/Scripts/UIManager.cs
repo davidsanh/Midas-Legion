@@ -1,5 +1,7 @@
+using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class UIManager : MonoBehaviour
 {
@@ -81,6 +83,7 @@ public class UIManager : MonoBehaviour
         CloseAllPanels();
         UpdateMainPanel();
         UpdateOverlayEffect();
+        UpdateCameraInput();
     }
 
     private void Start()
@@ -213,6 +216,15 @@ public class UIManager : MonoBehaviour
         UIState newState
     )
     {
+        if (
+            newState != UIState.Normal &&
+            newState == currentState
+        )
+        {
+            CloseAllMenus();
+            return;
+        }
+
         if (popupOpen)
         {
             ClosePopup();
@@ -220,7 +232,8 @@ public class UIManager : MonoBehaviour
 
         if (
             currentState ==
-            UIState.LevelPreview
+            UIState.LevelPreview &&
+            newState != UIState.LevelPreview
         )
         {
             CloseLevelPreview();
@@ -231,6 +244,7 @@ public class UIManager : MonoBehaviour
 
         UpdateMainPanel();
         UpdateOverlayEffect();
+        UpdateCameraInput();
     }
 
     private void UpdateMainPanel()
@@ -325,6 +339,32 @@ public class UIManager : MonoBehaviour
         }
     }
 
+    private void UpdateCameraInput()
+    {
+        if (mainMenuCamera == null)
+        {
+            return;
+        }
+
+        bool cameraInputEnabled =
+            currentState == UIState.Normal &&
+            !popupOpen;
+
+        mainMenuCamera.SetInputEnabled(
+            cameraInputEnabled
+        );
+    }
+
+    private void CloseAllMenus()
+    {
+        currentState =
+            UIState.Normal;
+
+        UpdateMainPanel();
+        UpdateOverlayEffect();
+        UpdateCameraInput();
+    }
+
     public void OpenArchive()
     {
         SetState(
@@ -400,6 +440,7 @@ public class UIManager : MonoBehaviour
         currentLevelPreviewPanel.SetActive(true);
 
         UpdateOverlayEffect();
+        UpdateCameraInput();
 
         if (mainMenuCamera != null)
         {
@@ -437,6 +478,7 @@ public class UIManager : MonoBehaviour
             UIState.Normal;
 
         UpdateOverlayEffect();
+        UpdateCameraInput();
 
         if (mainMenuCamera != null)
         {
@@ -461,9 +503,7 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        SetState(
-            UIState.Normal
-        );
+        CloseAllMenus();
     }
 
     public void OpenPopup()
@@ -478,6 +518,7 @@ public class UIManager : MonoBehaviour
         popupPanel.SetActive(true);
 
         UpdateOverlayEffect();
+        UpdateCameraInput();
     }
 
     public void ClosePopup()
@@ -490,6 +531,7 @@ public class UIManager : MonoBehaviour
         }
 
         UpdateOverlayEffect();
+        UpdateCameraInput();
     }
 
     private void CloseAllPanels()
@@ -516,6 +558,7 @@ public class UIManager : MonoBehaviour
             null;
 
         popupOpen = false;
+        currentState = UIState.Normal;
     }
 
     public UIState GetCurrentState()

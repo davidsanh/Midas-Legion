@@ -1,4 +1,3 @@
-using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -65,6 +64,7 @@ public class MainMenuCamera : MonoBehaviour
     private Vector3 moveVelocity;
 
     private bool isDragging;
+    private bool inputEnabled = true;
 
     private float zoomValue;
     private float targetZoomValue;
@@ -129,6 +129,19 @@ public class MainMenuCamera : MonoBehaviour
             return;
         }
 
+        if (!inputEnabled)
+        {
+            moveVelocity = Vector3.zero;
+            isDragging = false;
+
+            transform.rotation =
+                Quaternion.Euler(cameraRotation);
+
+            ApplyCameraPosition();
+
+            return;
+        }
+
         HandlePan();
         HandleZoom();
         HandleCameraBounds();
@@ -137,6 +150,28 @@ public class MainMenuCamera : MonoBehaviour
             Quaternion.Euler(cameraRotation);
 
         ApplyCameraPosition();
+    }
+
+    // ============================================================
+    // INPUT CONTROL
+    // ============================================================
+
+    public void SetInputEnabled(
+        bool enabled
+    )
+    {
+        inputEnabled = enabled;
+
+        if (!enabled)
+        {
+            moveVelocity = Vector3.zero;
+            isDragging = false;
+        }
+    }
+
+    public bool IsInputEnabled()
+    {
+        return inputEnabled;
     }
 
     // ============================================================
@@ -166,8 +201,6 @@ public class MainMenuCamera : MonoBehaviour
             return;
         }
 
-        // Only save the camera position when
-        // entering preview mode for the first time.
         if (currentState == CameraState.Normal)
         {
             savedPosition = transform.position;
@@ -186,8 +219,6 @@ public class MainMenuCamera : MonoBehaviour
                 0.01f
             );
 
-        // If we are already previewing another level,
-        // simply replace the target and zoom.
         if (currentState != CameraState.LevelPreview)
         {
             previewZoom =
@@ -223,10 +254,6 @@ public class MainMenuCamera : MonoBehaviour
         transform.rotation =
             Quaternion.Euler(cameraRotation);
 
-        // --------------------------------------------------------
-        // Smoothly move the preview zoom toward the requested zoom.
-        // --------------------------------------------------------
-
         float zoomT =
             1f -
             Mathf.Exp(
@@ -241,20 +268,11 @@ public class MainMenuCamera : MonoBehaviour
                 zoomT
             );
 
-        // --------------------------------------------------------
-        // Get the UI anchor's position on the screen.
-        // --------------------------------------------------------
-
         Vector2 anchorScreenPosition =
             RectTransformUtility.WorldToScreenPoint(
                 null,
                 levelCameraAnchor.position
             );
-
-        // --------------------------------------------------------
-        // First place the camera at the requested distance
-        // from the level target.
-        // --------------------------------------------------------
 
         Vector3 targetPosition =
             currentPreviewCameraTarget.position;
@@ -267,11 +285,6 @@ public class MainMenuCamera : MonoBehaviour
             cameraDirection *
             previewZoom;
 
-        // --------------------------------------------------------
-        // At this position, find where the target appears
-        // on the screen.
-        // --------------------------------------------------------
-
         Vector3 targetScreenPosition =
             cameraComponent.WorldToScreenPoint(
                 targetPosition
@@ -283,14 +296,6 @@ public class MainMenuCamera : MonoBehaviour
                 targetScreenPosition.x,
                 targetScreenPosition.y
             );
-
-        // --------------------------------------------------------
-        // Convert the screen-space difference into world-space.
-        //
-        // Because the camera has a fixed rotation, we can move
-        // along its right/up axes to shift the target toward
-        // the UI anchor.
-        // --------------------------------------------------------
 
         float distance =
             Mathf.Max(
@@ -326,10 +331,6 @@ public class MainMenuCamera : MonoBehaviour
 
         desiredCameraPosition -=
             screenOffset;
-
-        // --------------------------------------------------------
-        // Smoothly move toward the final calculated position.
-        // --------------------------------------------------------
 
         float positionT =
             1f -
