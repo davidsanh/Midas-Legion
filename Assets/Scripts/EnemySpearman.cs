@@ -55,12 +55,7 @@ public class EnemySpearman : UnitCombat
     private ParticleSystem knockbackParticles;
 
 
-    [Tooltip(
-        "Animator parameter used for the knockback animation."
-    )]
-    [SerializeField]
-    private string knockbackAnimatorParameter =
-        "Knockback";
+
 
 
     // ============================================================
@@ -82,6 +77,24 @@ public class EnemySpearman : UnitCombat
         return UnitType.EnemyGuard;
     }
 
+    protected override void OnHit(CombatHit hit, int finalDamage)
+    {
+        base.OnHit(hit, finalDamage);
+        BloodVFXManager.Emit(hit, finalDamage);
+    }
+
+    [System.Obsolete("Use ReceiveHit(CombatHit) for combat damage.")]
+    public override void TakeDamage(int damage)
+    {
+        if (CurrentState == UnitState.Dead) return;
+        int previousHealth = currentHealth;
+        Vector3 point = transform.position + Vector3.up * Mathf.Max(0.5f, healthBarHeight * 0.5f);
+        Vector3 direction = -transform.forward;
+        base.TakeDamage(damage);
+        if (currentHealth < previousHealth)
+            BloodVFXManager.Emit(new CombatHit { Target = this, HitPoint = point, HitDirection = direction, HitNormal = direction }, previousHealth - currentHealth);
+    }
+
 
     // ============================================================
     // AWAKE
@@ -90,6 +103,7 @@ public class EnemySpearman : UnitCombat
     protected override void Awake()
     {
         base.Awake();
+        BloodVFXManager.Prewarm(this);
 
 
         if (animator == null)
@@ -114,8 +128,6 @@ public class EnemySpearman : UnitCombat
             HandleAnimation;
 
 
-        OnStrafeChanged +=
-            HandleStrafeChanged;
 
 
         OnKnockbackChanged +=
@@ -163,8 +175,6 @@ public class EnemySpearman : UnitCombat
             HandleAnimation;
 
 
-        OnStrafeChanged -=
-            HandleStrafeChanged;
 
 
         OnKnockbackChanged -=
@@ -229,6 +239,7 @@ public class EnemySpearman : UnitCombat
 
 
         float targetSpeed = 0f;
+        float actualSpeed = CurrentMovementSpeed;
 
 
         if (CurrentState != UnitState.Dead &&
@@ -236,16 +247,24 @@ public class EnemySpearman : UnitCombat
             CurrentState != UnitState.Awakening &&
             !IsBeingKnockedBack)
         {
-            if (CurrentMovementSpeed > 0.001f)
+            if (actualSpeed > 0.05f && movementSpeed > 0f)
             {
                 targetSpeed =
                     Mathf.Lerp(
                         0f,
                         2f,
-                        CurrentMovementSpeed / movementSpeed);
+                        actualSpeed / movementSpeed);
             }
         }
 
+
+        // Stop immediately instead of leaving a residual walk blend.
+        if (targetSpeed <= 0f)
+        {
+            animationSpeedVelocity = 0f;
+            animator.SetFloat("Speed", 0f);
+            return;
+        }
 
         float smoothedSpeed =
             Mathf.SmoothDamp(
@@ -300,6 +319,7 @@ public class EnemySpearman : UnitCombat
 
         switch (state)
         {
+            case UnitState.HoldPosition:
             case UnitState.Idle:
 
                 animator.SetFloat(
@@ -338,7 +358,7 @@ public class EnemySpearman : UnitCombat
 
             case UnitState.Attacking:
 
-                // Do not reset StrafeDirection here.
+                // Remain stationary between attacks.
 
                 break;
 
@@ -358,50 +378,6 @@ public class EnemySpearman : UnitCombat
 
                 break;
         }
-    }
-
-
-    // ============================================================
-    // STRAFE ANIMATION
-    // ============================================================
-
-    private void HandleStrafeChanged(
-        StrafeDirection direction)
-    {
-        if (animator == null)
-            return;
-
-
-        float animationDirection = 0f;
-
-
-        switch (direction)
-        {
-            case StrafeDirection.Left:
-
-                animationDirection = 1f;
-
-                break;
-
-
-            case StrafeDirection.Right:
-
-                animationDirection = 2f;
-
-                break;
-
-
-            case StrafeDirection.None:
-
-                animationDirection = 0f;
-
-                break;
-        }
-
-
-        animator.SetFloat(
-            "StrafeDirection",
-            animationDirection);
     }
 
 

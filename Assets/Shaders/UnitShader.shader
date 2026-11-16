@@ -80,14 +80,12 @@ Shader "Midas/Unit Shader"
 
             #pragma multi_compile_fog
 
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
 
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
 
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -189,7 +187,7 @@ Shader "Midas/Unit Shader"
                 output.tangentWS =
                     float4(
                         normalInputs.tangentWS,
-                        input.tangentOS.w
+                        input.tangentOS.w * GetOddNegativeScale()
                     );
 
 
@@ -267,8 +265,8 @@ Shader "Midas/Unit Shader"
                             color.xxx +
                             float3(
                                 0.0,
-                                1.0 / 3.0,
-                                2.0 / 3.0
+                                2.0 / 3.0,
+                                1.0 / 3.0
                             )
                         )
                         * 6.0
@@ -381,6 +379,7 @@ Shader "Midas/Unit Shader"
 
             half4 Frag(Varyings input) : SV_Target
             {
+                // The unit mesh paints Texture 1 red and Texture 2 green.
                 float texture1Weight =
                     saturate(
                         input.color.r
@@ -389,7 +388,7 @@ Shader "Midas/Unit Shader"
 
                 float texture2Weight =
                     saturate(
-                        input.color.b
+                        input.color.g
                     );
 
 
@@ -529,10 +528,15 @@ Shader "Midas/Unit Shader"
                     );
 
 
-                inputData.shadowCoord =
-                    TransformWorldToShadowCoord(
-                        input.positionWS
-                    );
+                #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
+                    inputData.shadowCoord = ComputeScreenPos(TransformWorldToHClip(input.positionWS));
+                #else
+                    inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+                #endif
+                // Dynamic units receive ambient/probe lighting rather than lightmaps.
+                inputData.bakedGI = SampleSH(normalWS);
+                inputData.shadowMask = half4(1, 1, 1, 1);
+                inputData.fogCoord = ComputeFogFactor(TransformWorldToHClip(input.positionWS).z);
 
 
                 SurfaceData surfaceData =
@@ -591,6 +595,41 @@ Shader "Midas/Unit Shader"
             ENDHLSL
         }
 
+
+        // The unit-only marker occlusion buffer needs positions, not the full
+        // lighting shader. Skinned mesh deformation is supplied by the renderer.
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            ZWrite On
+            ColorMask R
+            HLSLPROGRAM
+            #pragma vertex UnitDepthVert
+            #pragma fragment UnitDepthFrag
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            struct UnitDepthAttributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+            struct UnitDepthVaryings
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+            UnitDepthVaryings UnitDepthVert(UnitDepthAttributes input)
+            {
+                UnitDepthVaryings output = (UnitDepthVaryings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                return output;
+            }
+            half4 UnitDepthFrag(UnitDepthVaryings input) : SV_Target { return 0; }
+            ENDHLSL
+        }
 
         Pass
         {

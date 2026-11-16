@@ -155,9 +155,7 @@ public abstract class UnitCombat : UnitMovement
                 transform.position,
                 currentTarget.transform.position);
 
-        if (distance <=
-            attackRange +
-            GetMovementOuterBuffer())
+        if (distance <= attackRange)
         {
             SetState(
                 UnitState.Attacking);
@@ -344,9 +342,8 @@ public abstract class UnitCombat : UnitMovement
 
     public override void ResetAttackAnimation()
     {
+        // Cancelling an animation must not refund the attack's cooldown.
         isPerformingAttack = false;
-
-        attackCooldown = 0f;
 
         DisableAllDamageAttachments();
 

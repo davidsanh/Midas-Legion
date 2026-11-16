@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 public class UIManager : MonoBehaviour
 {
@@ -19,6 +20,9 @@ public class UIManager : MonoBehaviour
 
     [Header("Persistent Global UI")]
     [SerializeField] private RectTransform topPanel;
+    [SerializeField] private GameObject gameTitle;
+    [SerializeField] private GameObject inGameContainer;
+    [SerializeField] private UnityEngine.UI.Button startGameButton;
     [SerializeField] private CanvasGroup fadeImage;
 
     [Header("UI Overlay Effect")]
@@ -42,6 +46,7 @@ public class UIManager : MonoBehaviour
 
     private GameObject currentLevelPreviewPanel;
     private bool popupOpen;
+    private ExitConfirmation exitConfirmation;
 
     private float topStartY = 300f;
     private float topTargetY = 0f;
@@ -64,7 +69,21 @@ public class UIManager : MonoBehaviour
 
         Instance = this;
 
+        if (gameTitle == null && topPanel != null)
+            gameTitle = topPanel.Find("Game Title")?.gameObject;
+        if (inGameContainer == null && topPanel != null)
+            inGameContainer = topPanel.Find("In-Game Container")?.gameObject;
+        if (startGameButton == null && inGameContainer != null)
+            startGameButton = inGameContainer.transform.Find("Start Game")?.GetComponent<UnityEngine.UI.Button>();
+        UpdateGameTitleVisibility();
+
+        GameSettings.Initialize();
+        if (settingsPanel != null && settingsPanel.GetComponent<SettingsMenu>() == null)
+            settingsPanel.AddComponent<SettingsMenu>();
+
         DontDestroyOnLoad(gameObject);
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        GameStateManager.OnGameStateChanged += OnGameStateChanged;
 
         if (topPanel != null)
         {
@@ -506,6 +525,60 @@ public class UIManager : MonoBehaviour
         CloseAllMenus();
     }
 
+    public void OpenExit()
+    {
+        if (exitConfirmation == null)
+        {
+            Transform parent = settingsPanel != null ? settingsPanel.transform.parent : topPanel.parent;
+            exitConfirmation = ExitConfirmation.Create(parent, this);
+        }
+
+        ClosePopup();
+        popupOpen = true;
+        exitConfirmation.Show(SceneManager.GetActiveScene().name == "MainMenu");
+        UpdateOverlayEffect();
+        UpdateCameraInput();
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        UpdateGameTitleVisibility();
+        ClosePopup();
+        mainMenuCamera = FindFirstObjectByType<MainMenuCamera>();
+        CloseAllMenus();
+    }
+
+    private void UpdateGameTitleVisibility()
+    {
+        bool visible = SceneManager.GetActiveScene().name == "MainMenu";
+        if (gameTitle != null && gameTitle.activeSelf != visible) gameTitle.SetActive(visible);
+        if (inGameContainer != null && inGameContainer.activeSelf == visible) inGameContainer.SetActive(!visible);
+        UpdateStartGameButton();
+    }
+
+    private void OnGameStateChanged(GameState state) => UpdateStartGameButton();
+
+    private void UpdateStartGameButton()
+    {
+        if (startGameButton != null)
+            startGameButton.interactable = GameStateManager.Instance != null &&
+                GameStateManager.Instance.CurrentState == GameState.Preparation;
+    }
+
+    public void StartBattle()
+    {
+        if (GameStateManager.Instance != null && GameStateManager.Instance.CurrentState == GameState.Preparation)
+            GameStateManager.Instance.StartBattle();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance != this) return;
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        GameStateManager.OnGameStateChanged -= OnGameStateChanged;
+        Instance = null;
+    }
+
     public void OpenPopup()
     {
         if (popupPanel == null)
@@ -524,6 +597,7 @@ public class UIManager : MonoBehaviour
     public void ClosePopup()
     {
         popupOpen = false;
+        if (exitConfirmation != null) exitConfirmation.gameObject.SetActive(false);
 
         if (popupPanel != null)
         {

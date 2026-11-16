@@ -1,55 +1,71 @@
 using Unity.AI.Assistant.Agents;
 using UnityEngine;
 using UnityEngine.AI;
-using System;
-
-public enum StrafeDirection
-{
-    None,
-    Left,
-    Right
-}
 
 public abstract class UnitMovement : UnitBehavior
 {
+    // NavMeshAgent requires a finite acceleration; this reaches full speed in one frame.
+    private const float InstantMovementAcceleration = 1000000f;
+
     // ============================================================
     // NAVIGATION
     // ============================================================
 
-    [Header("Navigation Acceleration")]
-
-    [Tooltip(
-        "Normal acceleration used while the unit is traveling."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float movementAcceleration = 8f;
-
-
-    [Tooltip(
-        "Acceleration used when the unit needs to slow down."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float brakingAcceleration = 20f;
-
-
-    [Tooltip(
-        "Distance from the destination where braking begins."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float brakingDistance = 2.5f;
-
-
-    [Tooltip(
-        "Automatically increase braking distance for faster units."
-    )]
-    [SerializeField]
-    protected bool dynamicBrakingDistance = true;
-
-
     protected NavMeshAgent agent;
+
+    [Header("Crowd Spacing")]
+    [Tooltip("Extra avoidance radius around each unit. A value of 0.2 requests a 0.4-unit gap between two units' original navigation boundaries. Crowd avoidance cannot guarantee this gap in tight spaces.")]
+    [SerializeField, Min(0f)] private float crowdSpacingPadding = 0.2f;
+
+    // Stopped agents still participate in avoidance, but cannot move the unit.
+    private bool stationaryPositionLocked;
+    [SerializeField, Min(0.05f)] private float chaseRepathInterval = 0.2f;
+    private float nextChaseRepathTime;
+    private Animator unitAnimator;
+
+    [Header("Move Arrival")]
+    [SerializeField, Min(0.05f)] private float arrivalTolerance = 0.25f;
+
+    // Shared by one command, so arrival checks do not scan the other units.
+    public sealed class GroupMoveOrder
+    {
+        private Vector3 settledPositionSum;
+        private int settledCount;
+        private readonly float maximumRadius;
+        private readonly float spacing;
+
+        public GroupMoveOrder(int unitCount, float unitRadius)
+        {
+            spacing = Mathf.Max(0.5f, unitRadius * 2f + 0.15f);
+            maximumRadius = Mathf.Max(spacing, Mathf.Sqrt(unitCount) * spacing * 0.75f);
+        }
+
+        public bool IsNearSettledGroup(Vector3 position, float remainingDistance)
+        {
+            if (settledCount == 0)
+                return false;
+            float radius = Mathf.Min(maximumRadius, Mathf.Sqrt(settledCount + 1) * spacing);
+            // Path distance prevents joining through walls or from another floor.
+            return remainingDistance <= maximumRadius * 2f &&
+                (position - settledPositionSum / settledCount).sqrMagnitude <= radius * radius;
+        }
+
+        public void AddArrival(Vector3 position) { settledPositionSum += position; settledCount++; }
+        public void RemoveArrival(Vector3 position) { settledPositionSum -= position; settledCount--; }
+    }
+
+    public float NavigationRadius => agent != null ? agent.radius : 0.3f;
+    private GroupMoveOrder groupMoveOrder;
+    private bool recordedGroupArrival;
+    private Vector3 groupArrivalPosition;
+
+    private void ClearGroupMoveOrder()
+    {
+        if (recordedGroupArrival && groupMoveOrder != null)
+            groupMoveOrder.RemoveArrival(groupArrivalPosition);
+        recordedGroupArrival = false;
+        groupMoveOrder = null;
+    }
 
 
     // ============================================================
@@ -66,117 +82,15 @@ public abstract class UnitMovement : UnitBehavior
     protected float turnRate = 360f;
 
 
-    // ============================================================
-    // STRAFING
-    // ============================================================
-
-    [Header("Strafing")]
-
-    [Tooltip(
-        "Percentage of attack range the unit attempts to maintain "
-        + "while strafing."
-    )]
-    [Range(0.1f, 1f)]
-    [SerializeField]
-    protected float strafeRangePercent = 0.85f;
-
-
-    [Tooltip(
-        "Minimum speed used while strafing."
-    )]
+    [Header("Attack Positioning")]
+    [Tooltip("Extra distance tolerated during an active swing. Between attacks, units chase whenever the target is outside attack range.")]
     [Min(0f)]
+    [UnityEngine.Serialization.FormerlySerializedAs("strafeOuterBuffer")]
     [SerializeField]
-    protected float minStrafeSpeed = 1.5f;
-
-
-    [Tooltip(
-        "Maximum speed used while strafing."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float maxStrafeSpeed = 2.5f;
-
-
-    [Tooltip(
-        "Chance that the unit begins strafing after an attack "
-        + "finishes."
-    )]
-    [Range(0f, 1f)]
-    [SerializeField]
-    protected float strafeChance = 0.25f;
-
-
-    [Tooltip(
-        "Maximum distance beyond attack range allowed while "
-        + "positioning."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float strafeOuterBuffer = 0.35f;
-
-
-    [Tooltip(
-        "Distance inside desired range where the unit moves away."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float strafeInnerBuffer = 0.2f;
-
-
-    protected StrafeDirection currentStrafeDirection =
-        StrafeDirection.None;
-
-    public StrafeDirection CurrentStrafeDirection =>
-        currentStrafeDirection;
-
-    public event Action<StrafeDirection> OnStrafeChanged;
-
-
-    protected float currentStrafeSpeed;
-
-    protected bool isStrafing;
+    protected float attackOuterBuffer = 0.35f;
 
 
     // ============================================================
-    // KNOCKBACK RECOVERY
-    // ============================================================
-
-    [Header("Knockback Recovery")]
-
-    [Tooltip(
-        "How long the unit remains sluggish after knockback."
-    )]
-    [Min(0f)]
-    [SerializeField]
-    protected float recoveryTime = 0.5f;
-
-
-    [Tooltip(
-        "Acceleration multiplier immediately after knockback."
-    )]
-    [Range(0f, 1f)]
-    [SerializeField]
-    protected float recoveryAccelerationMultiplier = 0.25f;
-
-
-    [Tooltip(
-        "Curve used to restore acceleration during recovery."
-    )]
-    [SerializeField]
-    protected AnimationCurve recoveryAccelerationCurve =
-        AnimationCurve.EaseInOut(
-            0f,
-            0f,
-            1f,
-            1f);
-
-
-    protected float recoveryTimer;
-
-
-    protected bool IsRecoveringFromKnockback =>
-        recoveryTimer > 0f;
-
 
     // ============================================================
     // KNOCKBACK MOVEMENT LOCK
@@ -194,16 +108,27 @@ public abstract class UnitMovement : UnitBehavior
     // MOVEMENT SPEED
     // ============================================================
 
+    private Vector3 previousMovementPosition;
+    private float measuredMovementSpeed;
+
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        previousMovementPosition = transform.position;
+        measuredMovementSpeed = 0f;
+    }
+
     public float CurrentMovementSpeed
     {
         get
         {
             if (agent == null ||
                 !agent.enabled ||
-                !agent.isOnNavMesh)
+                !agent.isOnNavMesh || agent.isStopped || stationaryPositionLocked ||
+                isBeingKnockedBack || knockbackMovementLocked)
                 return 0f;
 
-            return agent.velocity.magnitude;
+            return measuredMovementSpeed;
         }
     }
 
@@ -220,9 +145,24 @@ public abstract class UnitMovement : UnitBehavior
         agent =
             GetComponent<NavMeshAgent>();
 
+        // Navigation and scripted knockback own movement, never contact forces.
+        if (TryGetComponent(out Rigidbody body))
+        {
+            body.isKinematic = true;
+            body.useGravity = false;
+        }
+
+        unitAnimator = GetComponentInChildren<Animator>();
+        if (unitAnimator != null)
+            unitAnimator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+
 
         if (agent != null)
         {
+            // Keep physical and weapon colliders unchanged; only give crowd
+            // avoidance more room around the prefab's navigation footprint.
+            agent.radius += crowdSpacingPadding;
+
             agent.speed =
                 movementSpeed;
 
@@ -232,22 +172,25 @@ public abstract class UnitMovement : UnitBehavior
             agent.stoppingDistance =
                 CombatRange * 0.8f;
 
-            agent.autoBraking = true;
+            agent.autoBraking = false;
 
             agent.obstacleAvoidanceType =
-                ObstacleAvoidanceType.HighQualityObstacleAvoidance;
+                ObstacleAvoidanceType.MedQualityObstacleAvoidance;
 
             agent.avoidancePriority = 50;
 
             agent.updateRotation = true;
 
             agent.acceleration =
-                movementAcceleration;
+                InstantMovementAcceleration;
         }
 
 
         OnStateChanged +=
             HandleMovementStateChanged;
+
+        if (CurrentState == UnitState.Idle)
+            StopMoving();
     }
 
 
@@ -257,6 +200,7 @@ public abstract class UnitMovement : UnitBehavior
 
     protected override void OnDestroy()
     {
+        ClearGroupMoveOrder();
         OnStateChanged -=
             HandleMovementStateChanged;
 
@@ -270,11 +214,21 @@ public abstract class UnitMovement : UnitBehavior
 
     protected virtual void Update()
     {
+        // Animate actual ground movement, including being blocked by a crowd.
+        Vector3 displacement = transform.position - previousMovementPosition;
+        displacement.y = 0f;
+        measuredMovementSpeed = Time.deltaTime > 0f
+            ? displacement.magnitude / Time.deltaTime : 0f;
+        previousMovementPosition = transform.position;
+
         UpdateKnockbackMovementLock();
 
-        UpdateKnockbackRecovery();
-
         UpdateMovementState();
+
+        // Keep the crowd simulation at the held position without moving the Transform.
+        if (stationaryPositionLocked && !isBeingKnockedBack &&
+            !knockbackMovementLocked && agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.nextPosition = transform.position;
     }
 
 
@@ -291,15 +245,28 @@ public abstract class UnitMovement : UnitBehavior
     protected virtual void HandleMovementStateChanged(
         UnitState state)
     {
+        // Combat hit detection uses animated attachment transforms even offscreen.
+        if (unitAnimator != null)
+            unitAnimator.cullingMode = state == UnitState.Moving || state == UnitState.Attacking ||
+                state == UnitState.Awakening ? AnimatorCullingMode.AlwaysAnimate :
+                AnimatorCullingMode.CullUpdateTransforms;
+        if (recordedGroupArrival &&
+            (state == UnitState.Moving || state == UnitState.MovingToObjective))
+            ClearGroupMoveOrder();
         switch (state)
         {
             case UnitState.Pregame:
 
+                hasDirectAttackOrder = false;
+                hasPlayerMoveOrder = false;
+                hasHoldPositionOrder = false;
+
                 StopMoving();
 
-                DisableAgent();
-
-                StopStrafing();
+                if (Faction == Faction.Player && !IsPlacementGhost)
+                    AttachToNavMeshDuringPreparation(transform.position, transform.rotation);
+                else
+                    DisableAgent();
 
                 break;
 
@@ -308,23 +275,18 @@ public abstract class UnitMovement : UnitBehavior
 
                 StopMoving();
 
-                StopStrafing();
-
                 break;
 
 
+            case UnitState.HoldPosition:
             case UnitState.Idle:
 
                 StopMoving();
-
-                StopStrafing();
 
                 break;
 
 
             case UnitState.Moving:
-
-                StopStrafing();
 
                 EnableAgent();
 
@@ -332,8 +294,6 @@ public abstract class UnitMovement : UnitBehavior
 
 
             case UnitState.MovingToObjective:
-
-                StopStrafing();
 
                 EnableAgent();
 
@@ -344,16 +304,13 @@ public abstract class UnitMovement : UnitBehavior
 
                 StopMoving();
 
-                LaunchStrafe();
-
                 break;
 
 
             case UnitState.Dead:
 
+                ClearGroupMoveOrder();
                 StopMoving();
-
-                StopStrafing();
 
                 DisableAgent();
 
@@ -380,6 +337,8 @@ public abstract class UnitMovement : UnitBehavior
             return;
 
 
+        ConfigureNavigationForDestination();
+
         switch (CurrentState)
         {
             case UnitState.Moving:
@@ -402,9 +361,6 @@ public abstract class UnitMovement : UnitBehavior
 
                 break;
         }
-
-
-        UpdateNavigationAcceleration();
     }
 
 
@@ -429,11 +385,14 @@ public abstract class UnitMovement : UnitBehavior
 
         agent.updateRotation = true;
 
-        agent.isStopped = false;
+        ResumeAgentMovement();
 
 
-        agent.SetDestination(
-            currentTarget.transform.position);
+        if (!agent.hasPath || Time.time >= nextChaseRepathTime)
+        {
+            agent.SetDestination(currentTarget.transform.position);
+            nextChaseRepathTime = Time.time + chaseRepathInterval;
+        }
     }
 
 
@@ -458,11 +417,44 @@ public abstract class UnitMovement : UnitBehavior
 
         agent.updateRotation = true;
 
-        agent.isStopped = false;
+        ResumeAgentMovement();
 
 
-        agent.SetDestination(
-            objectivePosition);
+        float tolerance = Mathf.Max(arrivalTolerance, agent.speed * Time.deltaTime);
+        if (hasPlayerMoveOrder && !agent.pathPending &&
+            (!agent.hasPath || agent.pathStatus == NavMeshPathStatus.PathComplete) &&
+            (((!agent.hasPath || agent.remainingDistance <= tolerance) &&
+              (transform.position - objectivePosition).sqrMagnitude <= tolerance * tolerance) ||
+             (agent.hasPath && groupMoveOrder != null && groupMoveOrder.IsNearSettledGroup(
+                 transform.position, agent.remainingDistance))))
+        {
+            // Stop where we arrived; never snap multiple units onto the clicked point.
+            GroupMoveOrder completedGroup = groupMoveOrder;
+            agent.velocity = Vector3.zero;
+            bool shouldHold = !playerAttackMove;
+            hasPlayerMoveOrder = false;
+            hasObjective = false;
+            agent.ResetPath();
+            if (shouldHold)
+                HoldPosition();
+            else
+            {
+                canAcquireTargets = true;
+                StopMoving();
+                SetState(UnitState.Idle);
+            }
+            groupMoveOrder = completedGroup;
+            if (groupMoveOrder != null)
+            {
+                groupArrivalPosition = transform.position;
+                groupMoveOrder.AddArrival(groupArrivalPosition);
+                recordedGroupArrival = true;
+            }
+            return;
+        }
+
+        if (!agent.hasPath || (agent.destination - objectivePosition).sqrMagnitude > 0.0001f)
+            agent.SetDestination(objectivePosition);
     }
 
 
@@ -484,7 +476,6 @@ public abstract class UnitMovement : UnitBehavior
     {
         if (!HasTarget())
         {
-            StopStrafing();
             StopMoving();
             return;
         }
@@ -505,11 +496,10 @@ public abstract class UnitMovement : UnitBehavior
                 currentTarget.transform.position);
 
 
-        if (distance >
-            CombatRange +
-            strafeOuterBuffer)
+        float positioningRange = CombatRange + (IsPerformingAttack ? attackOuterBuffer : 0f);
+
+        if (distance > positioningRange)
         {
-            StopStrafing();
 
             agent.updateRotation = true;
 
@@ -520,25 +510,8 @@ public abstract class UnitMovement : UnitBehavior
         }
 
 
-        if (IsPerformingAttack)
-        {
-            StopMoving();
-
-            RotateTowardsTarget();
-
-            return;
-        }
-
-
-        if (isStrafing)
-        {
-            UpdateStrafing();
-        }
-        else
-        {
-            StopMoving();
-            RotateTowardsTarget();
-        }
+        StopMoving();
+        RotateTowardsTarget();
     }
 
 
@@ -546,19 +519,23 @@ public abstract class UnitMovement : UnitBehavior
     // PREPARATION
     // ============================================================
 
-    public virtual void SetPreparationMode(
+    public override void SetPreparationMode(
         bool enabled)
     {
+        if (enabled)
+            hasPlayerMoveOrder = false;
+
         if (CurrentState == UnitState.Dead)
             return;
 
 
         if (enabled)
         {
-            DisableAgent();
-
-            SetState(
-                UnitState.Pregame);
+            SetState(UnitState.Pregame);
+            if (Faction == Faction.Player && !IsPlacementGhost)
+                AttachToNavMeshDuringPreparation(transform.position, transform.rotation);
+            else
+                DisableAgent();
         }
         else
         {
@@ -599,35 +576,52 @@ public abstract class UnitMovement : UnitBehavior
         if (CurrentState == UnitState.Dead)
             return;
 
-
-        bool wasEnabled =
-            agent != null &&
-            agent.enabled;
-
-
-        if (agent != null &&
-            agent.enabled)
-        {
-            agent.enabled = false;
-        }
-
-
-        transform.SetPositionAndRotation(
-            position,
-            rotation);
-
-
-        if (wasEnabled)
-        {
-            EnableAgent();
-        }
-
-
-        SetState(
-            UnitState.Pregame);
+        SetState(UnitState.Pregame);
+        AttachToNavMeshDuringPreparation(position, rotation);
     }
 
+    internal void TeleportFormationMemberDuringPreparation(Vector3 position, Quaternion rotation,
+        System.Collections.Generic.IReadOnlyCollection<UnitMovement> movingGroup)
+    {
+        if (CurrentState == UnitState.Dead || GameStateManager.Instance == null ||
+            GameStateManager.Instance.CurrentState != GameState.Preparation)
+            return;
+        SetState(UnitState.Pregame);
+        AttachToNavMeshDuringPreparation(position, rotation, movingGroup);
+    }
+    private void AttachToNavMeshDuringPreparation(Vector3 position, Quaternion rotation,
+        System.Collections.Generic.IReadOnlyCollection<UnitMovement> movingGroup = null)
+    {
+        if (agent == null || IsPlacementGhost)
+            return;
 
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = agent.agentTypeID,
+            areaMask = agent.areaMask
+        };
+        if (!NavMesh.SamplePosition(position, out NavMeshHit hit, 2f, filter))
+        {
+            // Leave the existing position unchanged when no compatible surface exists.
+            return;
+        }
+
+        if (!SkeletonPlacementValidation.IsClear(gameObject, hit.position, movingGroup))
+            return;
+
+        if (!agent.enabled)
+        {
+            transform.SetPositionAndRotation(hit.position, rotation);
+            agent.enabled = true;
+        }
+        if (!agent.Warp(hit.position))
+            return;
+
+        agent.ResetPath();
+        StopMoving();
+        agent.updateRotation = false;
+        transform.rotation = rotation;
+    }
     // ============================================================
     // NAVIGATION ENABLE / DISABLE
     // ============================================================
@@ -672,12 +666,9 @@ public abstract class UnitMovement : UnitBehavior
             turnRate;
 
         agent.acceleration =
-            movementAcceleration;
+            InstantMovementAcceleration;
 
-        agent.autoBraking = true;
-
-        agent.stoppingDistance =
-            CombatRange * 0.8f;
+        ConfigureNavigationForDestination();
     }
 
 
@@ -685,29 +676,248 @@ public abstract class UnitMovement : UnitBehavior
     // MOVEMENT COMMANDS
     // ============================================================
 
-    public virtual void MoveTo(
-        Vector3 destination)
+    private bool hasDirectAttackOrder;
+    private UnitBehavior commandedAttackTarget;
+    private bool hasPlayerMoveOrder;
+    private bool playerAttackMove;
+    private bool hasHoldPositionOrder;
+    private UnitBehavior holdRetaliationTarget;
+
+    public override void TickAI()
     {
-        if (CurrentState == UnitState.Dead)
+        if (hasDirectAttackOrder && CurrentState != UnitState.Dead &&
+            CurrentState != UnitState.Pregame && CurrentState != UnitState.Awakening)
+        {
+            if (commandedAttackTarget == null || !commandedAttackTarget.gameObject.activeInHierarchy ||
+                !IsValidTarget(commandedAttackTarget))
+            {
+                HoldPosition();
+                return;
+            }
+            SetTarget(commandedAttackTarget);
+            if (!isBeingKnockedBack && !knockbackMovementLocked &&
+                CurrentState != UnitState.Moving && CurrentState != UnitState.Attacking)
+                SetState(UnitState.Moving);
+        }
+
+        if (hasHoldPositionOrder && CurrentState != UnitState.Dead &&
+            CurrentState != UnitState.Pregame && CurrentState != UnitState.Awakening)
+        {
+            if (isBeingKnockedBack || knockbackMovementLocked)
+                return;
+            // Knockback recovery can restore an old target or objective.
+            // A hold order only permits the recorded attacker.
+            hasObjective = false;
+            currentTarget = holdRetaliationTarget;
+            if (!HasTarget())
+            {
+                ResetAttackAnimation();
+                SetState(UnitState.HoldPosition);
+                StopMoving();
+                return;
+            }
+            if (CurrentState == UnitState.HoldPosition || CurrentState == UnitState.Idle)
+                SetState(UnitState.Moving);
+        }
+
+        if (hasPlayerMoveOrder && !playerAttackMove &&
+            CurrentState != UnitState.Dead && CurrentState != UnitState.Pregame &&
+            CurrentState != UnitState.Awakening)
+        {
+            ClearTarget();
+            if (!isBeingKnockedBack && !knockbackMovementLocked)
+                SetState(UnitState.MovingToObjective);
             return;
+        }
 
-        if (isBeingKnockedBack ||
-            knockbackMovementLocked)
-            return;
+        if (hasPlayerMoveOrder && playerAttackMove && !HasTarget() &&
+            CurrentState != UnitState.Dead && CurrentState != UnitState.Pregame &&
+            CurrentState != UnitState.Awakening && !isBeingKnockedBack)
+            SetState(UnitState.MovingToObjective);
 
-
-        SetTargetMovementDestination(
-            destination);
-
-
-        ResetAttackAnimation();
-
-
-        SetState(
-            UnitState.Moving);
+        base.TickAI();
     }
 
+    public virtual void Stop()
+    {
+        if (Faction != Faction.Player || CurrentState == UnitState.Dead ||
+            CurrentState == UnitState.Pregame || CurrentState == UnitState.Awakening ||
+            GameStateManager.Instance == null ||
+            GameStateManager.Instance.CurrentState != GameState.Battle)
+            return;
 
+        ClearGroupMoveOrder();
+        hasPlayerMoveOrder = false;
+        playerAttackMove = false;
+        hasDirectAttackOrder = false;
+        commandedAttackTarget = null;
+        hasHoldPositionOrder = false;
+        holdRetaliationTarget = null;
+        ClearObjective();
+        ClearTarget();
+        ResetAttackAnimation();
+        EnableAI();
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.ResetPath();
+        StopMoving();
+        SetState(UnitState.Idle);
+    }
+
+    public virtual void HoldPosition()
+    {
+        if (Faction != Faction.Player || CurrentState == UnitState.Dead ||
+            CurrentState == UnitState.Pregame || CurrentState == UnitState.Awakening ||
+            GameStateManager.Instance == null ||
+            GameStateManager.Instance.CurrentState != GameState.Battle)
+            return;
+
+        ClearGroupMoveOrder();
+        hasPlayerMoveOrder = false;
+        hasDirectAttackOrder = false;
+        hasHoldPositionOrder = true;
+        holdRetaliationTarget = null;
+        hasObjective = false;
+        canAcquireTargets = false;
+        ClearTarget();
+        ResetAttackAnimation();
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+        {
+            agent.ResetPath();
+            agent.velocity = Vector3.zero;
+        }
+        StopMoving();
+        SetState(UnitState.HoldPosition);
+    }
+
+    protected override void CheckForTargets()
+    {
+        if (hasDirectAttackOrder || hasHoldPositionOrder || (hasPlayerMoveOrder && !playerAttackMove))
+            return;
+        base.CheckForTargets();
+    }
+
+    protected override void ResumePreviousOrder()
+    {
+        if (hasHoldPositionOrder)
+        {
+            ClearTarget();
+            SetState(UnitState.HoldPosition);
+            StopMoving();
+            return;
+        }
+        base.ResumePreviousOrder();
+    }
+
+    public override void ReceiveHit(CombatHit hit)
+    {
+        // Record retaliation before damage processing starts a knockback coroutine.
+        if (hasHoldPositionOrder && CurrentState != UnitState.Dead &&
+            hit.Target == this && hit.Attacker != null &&
+            hit.Attacker.CurrentState != UnitState.Dead && IsEnemy(hit.Attacker))
+        {
+            holdRetaliationTarget = hit.Attacker;
+            SetTarget(hit.Attacker);
+            if (!isBeingKnockedBack && !knockbackMovementLocked)
+                SetState(UnitState.Moving);
+        }
+        base.ReceiveHit(hit);
+    }
+    public bool AttackTarget(UnitBehavior enemy)
+    {
+        if (Faction != Faction.Player || CurrentState == UnitState.Dead ||
+            CurrentState == UnitState.Pregame || CurrentState == UnitState.Awakening ||
+            GameStateManager.Instance == null ||
+            GameStateManager.Instance.CurrentState != GameState.Battle ||
+            isBeingKnockedBack || knockbackMovementLocked || !IsValidTarget(enemy))
+            return false;
+        EnableAgent();
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh)
+            return false;
+
+        ClearGroupMoveOrder();
+        hasPlayerMoveOrder = false;
+        hasHoldPositionOrder = false;
+        hasObjective = false;
+        canAcquireTargets = false;
+        hasDirectAttackOrder = true;
+        commandedAttackTarget = enemy;
+        ResetAttackAnimation();
+        SetTarget(enemy);
+        SetState(UnitState.Moving);
+        UpdateTargetMovement();
+        return true;
+    }
+
+    public override void SetTarget(UnitBehavior target)
+    {
+        if (hasDirectAttackOrder && target != commandedAttackTarget)
+            return;
+        base.SetTarget(target);
+    }
+    public virtual void MoveTo(Vector3 destination)
+    {
+        IssuePlayerMove(destination, false);
+    }
+
+    public virtual void AttackMoveTo(Vector3 destination)
+    {
+        IssuePlayerMove(destination, true);
+    }
+
+    public bool MoveWithGroup(Vector3 destination, bool attackMove, GroupMoveOrder group)
+    {
+        if (!IssuePlayerMove(destination, attackMove))
+            return false;
+        groupMoveOrder = group;
+        return true;
+    }
+
+    private bool IssuePlayerMove(Vector3 destination, bool attackMove)
+    {
+        if (Faction != Faction.Player || CurrentState == UnitState.Dead ||
+            CurrentState == UnitState.Pregame || CurrentState == UnitState.Awakening ||
+            GameStateManager.Instance == null ||
+            GameStateManager.Instance.CurrentState != GameState.Battle ||
+            isBeingKnockedBack || knockbackMovementLocked)
+            return false;
+
+        EnableAgent();
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh)
+            return false;
+
+        NavMeshPath path = new NavMeshPath();
+        if (!agent.CalculatePath(destination, path) ||
+            path.status != NavMeshPathStatus.PathComplete)
+            return false;
+
+        bool continueCombat = attackMove && HasTarget() && IsValidTarget(currentTarget) &&
+            (CurrentState == UnitState.Attacking || CurrentState == UnitState.Moving);
+
+        ClearGroupMoveOrder();
+        hasDirectAttackOrder = false;
+        commandedAttackTarget = null;
+        hasHoldPositionOrder = false;
+        holdRetaliationTarget = null;
+        hasPlayerMoveOrder = true;
+        playerAttackMove = attackMove;
+        canAcquireTargets = attackMove;
+        objectivePosition = destination;
+        hasObjective = true;
+
+        // Attack-move updates the destination after combat without interrupting
+        // the current swing, enemy pursuit, or facing for even a single frame.
+        if (continueCombat)
+            return true;
+
+        ClearTarget();
+        ResetAttackAnimation();
+        SetState(UnitState.MovingToObjective);
+        ConfigureNavigationForDestination();
+        agent.updateRotation = true;
+        ResumeAgentMovement();
+        agent.SetPath(path);
+        return true;
+    }
     public virtual void MoveToObjective(
         Vector3 destination)
     {
@@ -719,6 +929,7 @@ public abstract class UnitMovement : UnitBehavior
             return;
 
 
+        ClearGroupMoveOrder();
         objectivePosition =
             destination;
 
@@ -750,7 +961,7 @@ public abstract class UnitMovement : UnitBehavior
             return;
 
 
-        agent.isStopped = false;
+        ResumeAgentMovement();
 
         agent.SetDestination(
             destination);
@@ -764,166 +975,44 @@ public abstract class UnitMovement : UnitBehavior
             return;
 
 
-        SetBrakingAcceleration();
+        if (!agent.isOnNavMesh)
+            return;
 
         agent.isStopped = true;
+        agent.velocity = Vector3.zero;
+        agent.updatePosition = false;
+        stationaryPositionLocked = true;
+        agent.nextPosition = transform.position;
     }
 
-
-    // ============================================================
-    // ACCELERATION
-    // ============================================================
-
-    protected virtual float GetRecoveryAcceleration()
+    private void ResumeAgentMovement()
     {
-        if (!IsRecoveringFromKnockback)
-            return movementAcceleration;
-
-
-        if (recoveryTime <= 0f)
-            return movementAcceleration;
-
-
-        float normalizedTime =
-            1f -
-            (recoveryTimer /
-             recoveryTime);
-
-
-        normalizedTime =
-            Mathf.Clamp01(
-                normalizedTime);
-
-
-        float curveValue =
-            recoveryAccelerationCurve.Evaluate(
-                normalizedTime);
-
-
-        float startingAcceleration =
-            movementAcceleration *
-            recoveryAccelerationMultiplier;
-
-
-        return Mathf.Lerp(
-            startingAcceleration,
-            movementAcceleration,
-            curveValue);
-    }
-
-
-    protected virtual void SetMovementAcceleration()
-    {
-        if (agent == null ||
-            !agent.enabled)
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh)
             return;
 
-
-        agent.acceleration =
-            GetRecoveryAcceleration();
-    }
-
-
-    protected virtual void SetBrakingAcceleration()
-    {
-        if (agent == null ||
-            !agent.enabled)
-            return;
-
-
-        agent.acceleration =
-            brakingAcceleration;
-    }
-
-
-    // ============================================================
-    // BRAKING
-    // ============================================================
-
-    protected virtual float GetDynamicBrakingDistance()
-    {
-        float distance =
-            brakingDistance;
-
-
-        if (!dynamicBrakingDistance)
-            return distance;
-
-
-        if (agent == null ||
-            !agent.enabled)
-            return distance;
-
-
-        float speed =
-            agent.velocity.magnitude;
-
-
-        if (speed <= 0.01f)
-            return distance;
-
-
-        float deceleration =
-            Mathf.Max(
-                0.01f,
-                brakingAcceleration);
-
-
-        float requiredStoppingDistance =
-            (speed * speed) /
-            (2f * deceleration);
-
-
-        return Mathf.Max(
-            distance,
-            requiredStoppingDistance);
-    }
-
-
-    protected virtual void UpdateNavigationAcceleration()
-    {
-        if (isBeingKnockedBack ||
-            knockbackMovementLocked)
-            return;
-
-
-        if (agent == null ||
-            !agent.enabled ||
-            !agent.isOnNavMesh)
-            return;
-
-
-        if (agent.isStopped)
+        if (stationaryPositionLocked)
         {
-            SetBrakingAcceleration();
+            // Synchronize before reconnecting so resuming cannot snap to a crowd offset.
+            agent.nextPosition = transform.position;
+            stationaryPositionLocked = false;
+            agent.updatePosition = true;
+        }
+        agent.isStopped = false;
+    }
+
+
+    private bool IsPursuingCombatTarget =>
+        (CurrentState == UnitState.Moving || CurrentState == UnitState.Attacking) &&
+        HasTarget();
+
+    private void ConfigureNavigationForDestination()
+    {
+        if (agent == null)
             return;
-        }
 
-
-        if (!agent.hasPath)
-        {
-            SetMovementAcceleration();
-            return;
-        }
-
-
-        float remainingDistance =
-            agent.remainingDistance;
-
-
-        float stoppingThreshold =
-            GetDynamicBrakingDistance();
-
-
-        if (remainingDistance <=
-            stoppingThreshold)
-        {
-            SetBrakingAcceleration();
-        }
-        else
-        {
-            SetMovementAcceleration();
-        }
+        bool combatTarget = IsPursuingCombatTarget;
+        agent.autoBraking = false;
+        agent.stoppingDistance = combatTarget ? CombatRange * 0.8f : 0f;
     }
 
 
@@ -972,225 +1061,6 @@ public abstract class UnitMovement : UnitBehavior
 
 
     // ============================================================
-    // STRAFE
-    // ============================================================
-
-    protected virtual void LaunchStrafe()
-    {
-        StopStrafing();
-
-
-        if (isBeingKnockedBack ||
-            knockbackMovementLocked)
-            return;
-
-
-        if (!HasTarget())
-            return;
-
-
-        if (UnityEngine.Random.value >=
-            strafeChance)
-            return;
-
-
-        StrafeDirection direction =
-            UnityEngine.Random.value < 0.5f
-                ? StrafeDirection.Left
-                : StrafeDirection.Right;
-
-
-        float minimum =
-            Mathf.Min(
-                minStrafeSpeed,
-                maxStrafeSpeed);
-
-
-        float maximum =
-            Mathf.Max(
-                minStrafeSpeed,
-                maxStrafeSpeed);
-
-
-        currentStrafeSpeed =
-            UnityEngine.Random.Range(
-                minimum,
-                maximum);
-
-
-        isStrafing = true;
-
-        SetStrafeDirection(
-            direction);
-    }
-
-
-    protected virtual void StopStrafing()
-    {
-        bool wasStrafing =
-            isStrafing ||
-            currentStrafeDirection !=
-            StrafeDirection.None;
-
-
-        isStrafing = false;
-
-        currentStrafeSpeed = 0f;
-
-
-        if (wasStrafing)
-        {
-            SetStrafeDirection(
-                StrafeDirection.None);
-        }
-    }
-
-
-    protected virtual void SetStrafeDirection(
-        StrafeDirection direction)
-    {
-        if (currentStrafeDirection ==
-            direction)
-            return;
-
-
-        currentStrafeDirection =
-            direction;
-
-
-        OnStrafeChanged?.Invoke(
-            currentStrafeDirection);
-    }
-
-
-    protected virtual void UpdateStrafing()
-    {
-        if (!isStrafing)
-            return;
-
-        if (isBeingKnockedBack ||
-            knockbackMovementLocked)
-            return;
-
-        if (!HasTarget())
-        {
-            StopStrafing();
-            return;
-        }
-
-        if (agent == null ||
-            !agent.enabled ||
-            !agent.isOnNavMesh)
-            return;
-
-
-        agent.updateRotation = false;
-
-
-        Vector3 toTarget =
-            currentTarget.transform.position -
-            transform.position;
-
-        toTarget.y = 0f;
-
-
-        float distance =
-            toTarget.magnitude;
-
-
-        if (distance <= 0.001f)
-            return;
-
-
-        Vector3 radial =
-            toTarget.normalized;
-
-
-        Vector3 tangent;
-
-
-        if (currentStrafeDirection ==
-            StrafeDirection.Left)
-        {
-            tangent =
-                new Vector3(
-                    -radial.z,
-                    0f,
-                    radial.x);
-        }
-        else
-        {
-            tangent =
-                new Vector3(
-                    radial.z,
-                    0f,
-                    -radial.x);
-        }
-
-
-        tangent.Normalize();
-
-
-        float desiredDistance =
-            CombatRange *
-            strafeRangePercent;
-
-
-        float minimumDistance =
-            desiredDistance -
-            strafeInnerBuffer;
-
-
-        float maximumDistance =
-            CombatRange +
-            strafeOuterBuffer;
-
-
-        Vector3 movementDirection;
-
-
-        if (distance > maximumDistance)
-        {
-            movementDirection =
-                (radial * 0.75f) +
-                (tangent * 0.25f);
-        }
-        else if (distance < minimumDistance)
-        {
-            movementDirection =
-                (-radial * 0.75f) +
-                (tangent * 0.25f);
-        }
-        else
-        {
-            movementDirection =
-                tangent;
-        }
-
-
-        if (movementDirection.sqrMagnitude <=
-            0.0001f)
-            return;
-
-
-        movementDirection.Normalize();
-
-
-        Vector3 movement =
-            movementDirection *
-            currentStrafeSpeed *
-            Time.deltaTime;
-
-
-        agent.Move(
-            movement);
-
-
-        RotateTowardsTarget();
-    }
-
-
-    // ============================================================
     // KNOCKBACK MOVEMENT LOCK
     // ============================================================
     //
@@ -1227,11 +1097,9 @@ public abstract class UnitMovement : UnitBehavior
 
     protected virtual void BeginKnockbackMovementLock()
     {
+        if (recordedGroupArrival)
+            ClearGroupMoveOrder();
         knockbackMovementLocked = true;
-
-
-        // Knockback immediately cancels strafing.
-        StopStrafing();
 
 
         if (agent == null)
@@ -1241,12 +1109,12 @@ public abstract class UnitMovement : UnitBehavior
         if (agent.enabled)
         {
             // Stop the agent before removing it from the NavMesh.
-            agent.isStopped = true;
-
-            agent.ResetPath();
-
-            agent.velocity =
-                Vector3.zero;
+            if (agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+                agent.ResetPath();
+                agent.velocity = Vector3.zero;
+            }
 
             agent.updateRotation = false;
 
@@ -1292,62 +1160,15 @@ public abstract class UnitMovement : UnitBehavior
             turnRate;
 
         agent.acceleration =
-            GetRecoveryAcceleration();
+            InstantMovementAcceleration;
 
-        agent.autoBraking = true;
-
-        agent.stoppingDistance =
-            CombatRange * 0.8f;
+        ConfigureNavigationForDestination();
 
         agent.updateRotation = true;
 
-        agent.isStopped = false;
+        ResumeAgentMovement();
 
 
-        // Begin the existing sluggish recovery.
-        BeginKnockbackRecovery();
-    }
-
-
-    // ============================================================
-    // KNOCKBACK RECOVERY
-    // ============================================================
-
-    protected virtual void BeginKnockbackRecovery()
-    {
-        if (recoveryTime <= 0f)
-        {
-            recoveryTimer = 0f;
-            return;
-        }
-
-
-        recoveryTimer =
-            recoveryTime;
-    }
-
-
-    protected virtual void UpdateKnockbackRecovery()
-    {
-        if (recoveryTimer <= 0f)
-            return;
-
-
-        recoveryTimer -=
-            Time.deltaTime;
-
-
-        if (recoveryTimer < 0f)
-            recoveryTimer = 0f;
-
-
-        if (agent == null ||
-            !agent.enabled)
-            return;
-
-
-        agent.acceleration =
-            GetRecoveryAcceleration();
     }
 
 
@@ -1371,6 +1192,10 @@ public abstract class UnitMovement : UnitBehavior
     {
         if (duration <= 0f)
             return;
+
+        // Coroutines execute their first step immediately, before the next Update.
+        if (!knockbackMovementLocked)
+            BeginKnockbackMovementLock();
 
 
         float speed =
@@ -1399,6 +1224,6 @@ public abstract class UnitMovement : UnitBehavior
 
     protected override float GetMovementOuterBuffer()
     {
-        return strafeOuterBuffer;
+        return attackOuterBuffer;
     }
 }

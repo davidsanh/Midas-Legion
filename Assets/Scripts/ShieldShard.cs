@@ -432,10 +432,7 @@ public class ShieldShard : MonoBehaviour
         //
         // IMPORTANT:
         //
-        // DebrisManager rebuilds its mesh immediately.
-        //
-        // Therefore the combined mesh exists before this shard
-        // is destroyed.
+        // The manager batches the captured mesh into a spatial chunk in LateUpdate.
         // ========================================================
 
         DebrisManager.AddDebris(

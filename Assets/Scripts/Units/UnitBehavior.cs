@@ -17,7 +17,8 @@ public enum UnitState
     Moving,
     MovingToObjective,
     Attacking,
-    Dead
+    Dead,
+    HoldPosition
 }
 
 public abstract class UnitBehavior : Selectable
@@ -57,6 +58,15 @@ public abstract class UnitBehavior : Selectable
     public UnitBehavior CurrentTarget => currentTarget;
 
     protected virtual bool IsPerformingAttack => false;
+
+    private bool hasLastDamageImpact;
+    private Vector3 lastDamageImpactPoint;
+    private Vector3 lastDamageImpactDirection;
+    private bool hasDeathRagdoll;
+
+    [Header("Death Equipment")]
+    [Tooltip("Optional extra equipment roots to drop, in addition to weapons, shields and enemy Hats/Tools slots.")]
+    [SerializeField] private Transform[] additionalDeathEquipment;
 
     // ============================================================
     // SMART TARGETING
@@ -100,10 +110,22 @@ public abstract class UnitBehavior : Selectable
 
     public bool IsPlacementGhost { get; private set; }
 
+    [Header("Footsteps")]
+    [SerializeField] private bool emitFootsteps = true;
+    [SerializeField, Min(0.05f)] private float footstepSpacing = 0.65f;
+    [SerializeField] private Vector2 footstepSize = new Vector2(0.14f, 0.28f);
+    [SerializeField, Min(0)] private float footstepSpread = 0.12f;
+    public float FootstepSpacing => footstepSpacing;
+    public Vector2 FootstepSize => footstepSize;
+    public float FootstepSpread => footstepSpread;
+    public bool CanEmitFootsteps => emitFootsteps && !IsPlacementGhost && !IsBeingKnockedBack &&
+        CurrentState != UnitState.Dead && CurrentState != UnitState.Awakening && CurrentState != UnitState.Pregame;
+
 
     public void SetAsPlacementGhost()
     {
         IsPlacementGhost = true;
+        UnitFootstepManager.Unregister(this);
     }
 
 
@@ -171,6 +193,8 @@ public abstract class UnitBehavior : Selectable
         if (currentState == newState)
             return;
 
+        bool wasDead = currentState == UnitState.Dead;
+
 
         if (newState == UnitState.Pregame ||
             newState == UnitState.Awakening)
@@ -184,6 +208,9 @@ public abstract class UnitBehavior : Selectable
 
 
         currentState = newState;
+
+        if (newState == UnitState.Dead) UnitFootstepManager.Unregister(this);
+        else if (wasDead && isActiveAndEnabled) UnitFootstepManager.Register(this);
 
 
         OnStateChanged?.Invoke(
@@ -225,6 +252,7 @@ public abstract class UnitBehavior : Selectable
 
     protected virtual void OnEnable()
     {
+        UnitFootstepManager.Register(this);
         GameStateManager.OnGameStateChanged +=
             HandleGameStateChanged;
     }
@@ -232,6 +260,7 @@ public abstract class UnitBehavior : Selectable
 
     protected virtual void OnDisable()
     {
+        UnitFootstepManager.Unregister(this);
         GameStateManager.OnGameStateChanged -=
             HandleGameStateChanged;
 
@@ -377,6 +406,8 @@ public abstract class UnitBehavior : Selectable
     }
 
 
+    private readonly System.Collections.Generic.List<UnitBehavior> nearbyTargets = new();
+
     protected virtual void FindTarget()
     {
         if (UnitManager.Instance == null)
@@ -389,8 +420,8 @@ public abstract class UnitBehavior : Selectable
             GetAcquisitionRange();
 
 
-        foreach (UnitBehavior unit in
-                 UnitManager.Instance.AllUnits)
+        UnitManager.Instance.GetUnitsInRange(transform.position, GetAcquisitionRange(), nearbyTargets);
+        foreach (UnitBehavior unit in nearbyTargets)
         {
             if (!IsValidTarget(unit))
                 continue;
@@ -448,8 +479,8 @@ public abstract class UnitBehavior : Selectable
                 currentTarget.transform.position);
 
 
-        foreach (UnitBehavior unit in
-                 UnitManager.Instance.AllUnits)
+        UnitManager.Instance.GetUnitsInRange(transform.position, focusedRange, nearbyTargets);
+        foreach (UnitBehavior unit in nearbyTargets)
         {
             if (!IsValidTarget(unit))
                 continue;
@@ -578,9 +609,13 @@ public abstract class UnitBehavior : Selectable
                 currentTarget.transform.position);
 
 
-        if (distance >
-            GetAttackRange() +
-            GetMovementOuterBuffer())
+        // Finish the current swing before chasing. Between swings, the
+        // target must be in actual attack range or we need to move closer.
+        if (IsAttackInProgress())
+            return;
+
+
+        if (distance > GetAttackRange())
         {
             SetState(
                 UnitState.Moving);
@@ -589,15 +624,7 @@ public abstract class UnitBehavior : Selectable
         }
 
 
-        if (IsAttackInProgress())
-            return;
-
-
         if (!CanAttack())
-            return;
-
-
-        if (distance > GetAttackRange())
             return;
 
 
@@ -813,6 +840,12 @@ public abstract class UnitBehavior : Selectable
         currentHealth -=
             damage;
 
+        hasLastDamageImpact = true;
+        lastDamageImpactPoint = hit.HitPoint;
+        lastDamageImpactDirection = hit.HitDirection;
+        if (lastDamageImpactDirection.sqrMagnitude < 0.0001f)
+            lastDamageImpactDirection = transform.position - hit.Attacker.transform.position;
+
 
         OnHit(
             hit,
@@ -1023,21 +1056,6 @@ public abstract class UnitBehavior : Selectable
         }
 
 
-        if (hadObjectiveBeforeKnockback)
-        {
-            objectivePosition =
-                objectiveBeforeKnockback;
-
-            hasObjective = true;
-
-
-            SetState(
-                UnitState.MovingToObjective);
-
-            yield break;
-        }
-
-
         if (targetBeforeKnockback != null &&
             targetBeforeKnockback.CurrentState !=
             UnitState.Dead)
@@ -1061,6 +1079,22 @@ public abstract class UnitBehavior : Selectable
 
             SetState(
                 UnitState.Moving);
+
+            yield break;
+        }
+
+
+        // Resume the saved destination only when combat has no living target.
+        if (hadObjectiveBeforeKnockback)
+        {
+            objectivePosition =
+                objectiveBeforeKnockback;
+
+            hasObjective = true;
+
+
+            SetState(
+                UnitState.MovingToObjective);
 
             yield break;
         }
@@ -1155,6 +1189,9 @@ public abstract class UnitBehavior : Selectable
         if (CurrentState == UnitState.Dead)
             return;
 
+        // This damage source has no contact point; do not reuse an older hit.
+        hasLastDamageImpact = false;
+
 
         int finalDamage =
             Mathf.RoundToInt(
@@ -1212,12 +1249,30 @@ public abstract class UnitBehavior : Selectable
             UnregisterUnit(this);
 
 
-        gameObject.SetActive(false);
+        if (hasDeathRagdoll)
+            enabled = false;
+        else
+            gameObject.SetActive(false);
     }
 
 
     protected virtual void OnDeath()
     {
+        DeathEquipmentDrop.Drop(this, additionalDeathEquipment,
+            hasLastDamageImpact ? (Vector3?)lastDamageImpactPoint : null,
+            lastDamageImpactDirection);
+
+        if (Faction == Faction.Enemy)
+            hasDeathRagdoll = RagdollEnemyManager.ActivateRagdoll(this,
+                hasLastDamageImpact ? (Vector3?)lastDamageImpactPoint : null,
+                lastDamageImpactDirection);
+
+        UnitType type = GetUnitType();
+        if (type == UnitType.Boneguard || type == UnitType.Gravebow ||
+            type == UnitType.Soulweaver)
+            SkeletonBoneManager.SpawnBones(this,
+                hasLastDamageImpact ? (Vector3?)lastDamageImpactPoint : null,
+                lastDamageImpactDirection);
     }
 
 

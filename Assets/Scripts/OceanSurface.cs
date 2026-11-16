@@ -19,12 +19,7 @@ public class OceanSurface : MonoBehaviour
     private Texture2D coastMask;
 
 
-    [Tooltip(
-        "Value at or above this is considered land."
-    )]
-    [SerializeField]
-    [Range(0f, 1f)]
-    private float landThreshold = 0.5f;
+
 
 
     // ============================================================

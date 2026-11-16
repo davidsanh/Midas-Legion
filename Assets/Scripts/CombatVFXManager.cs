@@ -77,6 +77,23 @@ public class CombatVFXManager : MonoBehaviour
     // VFX SETTINGS
     // ============================================================
 
+    [Header("VFX Hierarchy")]
+
+    [Tooltip("Parent for spawned and pooled VFX. Defaults to this manager when unassigned. Rules with Parent To Target enabled still attach active effects to their target.")]
+    [SerializeField]
+    private Transform vfxParent;
+
+    private Transform VFXParent => vfxParent != null ? vfxParent : transform;
+
+
+    [Header("Command VFX")]
+    [SerializeField] private GameObject moveVFXPrefab;
+    [SerializeField] private GameObject attackVFXPrefab;
+    [SerializeField, Min(0.1f)] private float commandVFXDuration = 1f;
+
+    private const int CommandPoolSize = 15;
+    private VFXPool moveVFXPool;
+    private VFXPool attackVFXPool;
     [Header("VFX Rules")]
 
     [SerializeField]
@@ -139,6 +156,8 @@ public class CombatVFXManager : MonoBehaviour
             new Queue<GameObject>();
 
         public int totalCreated;
+        public int capacity;
+        public bool isCommand;
     }
 
 
@@ -148,6 +167,17 @@ public class CombatVFXManager : MonoBehaviour
         new Dictionary<
             GameObject,
             VFXPool>();
+    private readonly Dictionary<GameObject, ParticleSystem[]> particleCache = new Dictionary<GameObject, ParticleSystem[]>();
+
+    private ParticleSystem[] GetParticles(GameObject effect)
+    {
+        if (!particleCache.TryGetValue(effect, out var particles))
+        {
+            particles = effect.GetComponentsInChildren<ParticleSystem>(true);
+            particleCache[effect] = particles;
+        }
+        return particles;
+    }
 
 
     // ============================================================
@@ -168,6 +198,8 @@ public class CombatVFXManager : MonoBehaviour
 
 
         PrewarmPools();
+        moveVFXPool = CreateCommandPool(moveVFXPrefab);
+        attackVFXPool = CreateCommandPool(attackVFXPrefab);
     }
 
 
@@ -186,6 +218,86 @@ public class CombatVFXManager : MonoBehaviour
     }
 
 
+    private VFXPool CreateCommandPool(GameObject prefab)
+    {
+        if (prefab == null)
+            return null;
+
+        // Separate pools guarantee 15 instances for each command type.
+        VFXPool pool = new VFXPool { prefab = prefab, capacity = CommandPoolSize, isCommand = true };
+        for (int i = 0; i < CommandPoolSize; i++)
+        {
+            CreatePooledObject(pool);
+        }
+        return pool;
+    }
+
+    public static void PlayMoveVFX(Vector3 position)
+    {
+        if (Instance != null)
+            Instance.PlayCommandVFX(Instance.moveVFXPool, position);
+    }
+
+    public static void PlayAttackVFX(Vector3 position)
+    {
+        if (Instance != null)
+            Instance.PlayCommandVFX(Instance.attackVFXPool, position);
+    }
+
+    public static void PlayAttackVFX(Transform target)
+    {
+        if (Instance != null && target != null)
+            Instance.PlayCommandVFX(Instance.attackVFXPool, target.position, target);
+    }
+    private void PlayCommandVFX(VFXPool pool, Vector3 position, Transform followTarget = null)
+    {
+        if (pool == null)
+            return;
+        GameObject effect = GetFromPool(pool);
+        if (effect == null)
+            return;
+
+        effect.transform.SetParent(VFXParent, true);
+        effect.transform.SetPositionAndRotation(position,
+            pool.prefab.transform.rotation);
+        ParticleSystem[] particles = GetParticles(effect);
+        foreach (ParticleSystem particle in particles)
+        {
+            if (particle == null) continue;
+            // Pooled effects must not destroy or disable themselves on completion.
+            var main = particle.main;
+            main.stopAction = ParticleSystemStopAction.None;
+            particle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        effect.SetActive(true);
+        foreach (ParticleSystem particle in particles)
+            if (particle != null) particle.Play(false);
+        StartCoroutine(ReturnCommandVFX(effect, pool, particles, followTarget));
+    }
+
+    private IEnumerator ReturnCommandVFX(GameObject effect, VFXPool pool,
+        ParticleSystem[] particles, Transform followTarget)
+    {
+        // Also supports looping particles and non-particle destination markers.
+        float elapsed = 0f;
+        while (elapsed < Mathf.Max(0.1f, commandVFXDuration))
+        {
+            if (effect == null)
+                yield break;
+            if (followTarget != null)
+                effect.transform.position = followTarget.position;
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+        if (effect == null)
+            yield break;
+        foreach (ParticleSystem particle in particles)
+        {
+            if (particle != null)
+                particle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        ReturnToPool(effect, pool);
+    }
     private void PlayHitVFXInternal(
         CombatHit hit)
     {
@@ -439,7 +551,7 @@ public class CombatVFXManager : MonoBehaviour
         else
         {
             effect.transform.SetParent(
-                transform,
+                VFXParent,
                 true);
         }
 
@@ -455,16 +567,14 @@ public class CombatVFXManager : MonoBehaviour
         // RESET PARTICLES
         // ========================================================
 
-        ParticleSystem[] particles =
-            effect.GetComponentsInChildren<
-                ParticleSystem>(
-                    true);
+        ParticleSystem[] particles = GetParticles(effect);
 
 
         for (int i = 0;
              i < particles.Length;
              i++)
         {
+            if (particles[i] == null) continue;
             particles[i].Clear(true);
             particles[i].Play(true);
         }
@@ -503,7 +613,8 @@ public class CombatVFXManager : MonoBehaviour
             new VFXPool
             {
                 prefab = prefab,
-                totalCreated = 0
+                totalCreated = 0,
+                capacity = maxPoolSize
             };
 
 
@@ -530,17 +641,20 @@ public class CombatVFXManager : MonoBehaviour
         }
 
 
-        if (pool.totalCreated >= maxPoolSize)
+        if (pool.totalCreated >= pool.capacity)
             return null;
 
 
         GameObject effect =
             Instantiate(
                 pool.prefab,
-                transform);
+                VFXParent);
 
 
         effect.SetActive(false);
+
+        GetParticles(effect);
+        if (pool.isCommand) TacticalMarkerRendering.ConfigureMarker(effect);
 
 
         pool.totalCreated++;
@@ -575,16 +689,18 @@ public class CombatVFXManager : MonoBehaviour
 
 
         if (pool.totalCreated <
-            maxPoolSize)
+            pool.capacity)
         {
             GameObject effect =
                 Instantiate(
                     pool.prefab,
-                    transform);
+                    VFXParent);
 
 
             pool.totalCreated++;
 
+            GetParticles(effect);
+            if (pool.isCommand) TacticalMarkerRendering.ConfigureMarker(effect);
 
             return effect;
         }
@@ -602,10 +718,7 @@ public class CombatVFXManager : MonoBehaviour
         GameObject effect,
         VFXPool pool)
     {
-        ParticleSystem[] particles =
-            effect.GetComponentsInChildren<
-                ParticleSystem>(
-                    true);
+        ParticleSystem[] particles = GetParticles(effect);
 
 
         // ========================================================
@@ -682,7 +795,7 @@ public class CombatVFXManager : MonoBehaviour
 
 
         effect.transform.SetParent(
-            transform,
+            VFXParent,
             false);
 
 

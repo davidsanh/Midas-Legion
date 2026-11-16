@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 72638dbe83d54885bd072d0273c42455, type: 3}
+  m_Name: BloodVFXSettings
+  m_EditorClassIdentifier: Assembly-CSharp::BloodVFXSettings
+  enableBlood: 1
+  sprayMaterial: {fileID: 2100000, guid: ee102349b78f4bb5bffc2c74a433525c, type: 2}
+  stainMaterial: {fileID: 2100000, guid: 0a774bfc185f4cfbaed7d5fccf070bb9, type: 2}
+  shaderVariants: {fileID: 20000000, guid: cc20e1a21d3e40ca85da97b384522563, type: 2}
+  maximumSprayParticles: 512
+  maximumStains: 192
+  hitsPerFrame: 8
+  hitsPerSecond: 40
+  stainsPerFrame: 12
+  surfaceQueriesPerFrame: 16
+  maximumCameraDistance: 80
+  dropletsPerHit: 14
+  speedRange: {x: 2.5, y: 5}
+  particleSizeRange: {x: 0.035, y: 0.09}
+  coneSpread: 0.35
+  sprayLifetime: 0.9
+  reflectOffWound: 1
+  sprayColor: {r: 0.65, g: 0.01, b: 0.015, a: 1}
+  surfaceLayers:
+    serializedVersion: 2
+    m_Bits: 9
+  stainColor: {r: 0.35, g: 0.005, b: 0.01, a: 0.85}
+  stainSizeRange: {x: 0.2, y: 0.6}
+  stainDepth: 0.3
+  stainLifetime: 45
+  stainFadeDuration: 8

@@ -14,6 +14,20 @@ public class UnitHealthBar : MonoBehaviour
     [SerializeField]
     private float healthAnimationSpeed = 5f;
 
+    [Header("Health Colors")]
+    [SerializeField] private Color fullHealthColor = Color.green;
+    [SerializeField] private Color halfHealthColor = Color.yellow;
+    [SerializeField] private Color lowHealthColor = Color.red;
+    [SerializeField] private Color emptyHealthColor = Color.black;
+
+    [Header("Damage Pop")]
+    [SerializeField, Min(1f)] private float healthPopScale = 1.15f;
+    [SerializeField, Min(0.01f)] private float healthPopDuration = 0.2f;
+
+    private Graphic healthFill;
+    private float healthPopStartTime;
+    private bool healthPopPlaying;
+
 
     // ============================================================
     // CAMERA / POSITION
@@ -135,12 +149,18 @@ public class UnitHealthBar : MonoBehaviour
 
     private void Awake()
     {
+        foreach (Graphic graphic in GetComponentsInChildren<Graphic>(true))
+            graphic.raycastTarget = false;
+
         // --------------------------------------------------------
         // REFERENCES
         // --------------------------------------------------------
 
         slider =
             GetComponentInChildren<Slider>();
+
+        if (slider != null && slider.fillRect != null)
+            healthFill = slider.fillRect.GetComponent<Graphic>();
 
 
         healthBarRect =
@@ -202,22 +222,40 @@ public class UnitHealthBar : MonoBehaviour
     }
 
 
-    private void Update()
+    // The manager keeps checking culled bars so they can become visible again.
+    public void Tick(Camera camera, RectTransform container, Camera uiCamera)
     {
-        if (unit == null)
+        mainCamera = camera;
+        bool visible = unit != null && unit.isActiveAndEnabled && camera != null;
+        Vector3 viewport = Vector3.zero;
+        if (visible)
+        {
+            Vector3 position = unit.transform.position + Vector3.up * unit.healthBarHeight;
+            viewport = camera.WorldToViewportPoint(position);
+            visible = viewport.z >= camera.nearClipPlane && viewport.z <= camera.farClipPlane
+                && viewport.x >= 0f && viewport.x <= 1f
+                && viewport.y >= 0f && viewport.y <= 1f;
+        }
+        if (gameObject.activeSelf != visible)
+        {
+            gameObject.SetActive(visible);
+            if (visible)
+                SetHealthImmediate();
+        }
+        if (!visible)
             return;
 
-
-        UpdatePosition();
-
+        Vector3 screenPosition = camera.ViewportToScreenPoint(viewport);
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            container, screenPosition, uiCamera, out Vector2 localPosition))
+        {
+            if ((healthBarRect.anchoredPosition - localPosition).sqrMagnitude > 0.0001f)
+                healthBarRect.anchoredPosition = localPosition;
+        }
         UpdateScale();
-
         UpdateHealthAnimation();
-
         UpdateDamageAnimation();
     }
-
-
     // ============================================================
     // INITIALIZE
     // ============================================================
@@ -275,6 +313,9 @@ public class UnitHealthBar : MonoBehaviour
 
         ResetDamageAnimation();
 
+        healthPopPlaying = false;
+        UpdateHealthColor();
+
 
         // --------------------------------------------------------
         // SCALE
@@ -290,76 +331,6 @@ public class UnitHealthBar : MonoBehaviour
     // ============================================================
     // POSITION
     // ============================================================
-
-    private void UpdatePosition()
-    {
-        if (unit == null)
-            return;
-
-
-        if (healthBarRect == null)
-            return;
-
-
-        if (mainCamera == null)
-        {
-            mainCamera =
-                Camera.main;
-
-
-            if (mainCamera == null)
-                return;
-        }
-
-
-        // --------------------------------------------------------
-        // UNIT HEIGHT
-        // --------------------------------------------------------
-
-        Vector3 worldPosition =
-            unit.transform.position;
-
-
-        worldPosition.y +=
-            unit.healthBarHeight;
-
-
-        // --------------------------------------------------------
-        // WORLD → SCREEN
-        // --------------------------------------------------------
-
-        Vector3 screenPosition =
-            mainCamera.WorldToScreenPoint(
-                worldPosition);
-
-
-        // --------------------------------------------------------
-        // SCREEN → UI
-        // --------------------------------------------------------
-
-        RectTransform parentRect =
-            healthBarRect.parent as RectTransform;
-
-
-        if (parentRect != null)
-        {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                parentRect,
-                screenPosition,
-                null,
-                out Vector2 localPosition);
-
-
-            healthBarRect.anchoredPosition =
-                localPosition;
-        }
-        else
-        {
-            healthBarRect.position =
-                screenPosition;
-        }
-    }
-
 
     // ============================================================
     // SCALE
@@ -449,9 +420,29 @@ public class UnitHealthBar : MonoBehaviour
         // APPLY
         // --------------------------------------------------------
 
-        transform.localScale =
-            baseScale *
-            currentScaleMultiplier;
+        ApplyHealthBarScale();
+    }
+
+    private void ApplyHealthBarScale()
+    {
+        float popMultiplier = 1f;
+        if (healthPopPlaying)
+        {
+            float progress = Mathf.Clamp01((Time.time - healthPopStartTime) /
+                Mathf.Max(healthPopDuration, 0.01f));
+            // Start at full size immediately, then ease smoothly back to normal.
+            popMultiplier = Mathf.Lerp(healthPopScale, 1f,
+                1f - (1f - progress) * (1f - progress));
+            if (progress >= 1f)
+                healthPopPlaying = false;
+        }
+
+        Vector3 desiredScale = baseScale * currentScaleMultiplier * popMultiplier;
+        if ((transform.localScale - desiredScale).sqrMagnitude > 0.000001f)
+            transform.localScale = desiredScale;
+
+        // Keep the flash updating even after the health value stops changing.
+        UpdateHealthColor();
     }
 
 
@@ -486,6 +477,10 @@ public class UnitHealthBar : MonoBehaviour
 
         if (damageTaken > 0)
         {
+            healthPopStartTime = Time.time;
+            healthPopPlaying = true;
+            ApplyHealthBarScale();
+
             PlayDamageAnimation(
                 damageTaken);
         }
@@ -536,6 +531,34 @@ public class UnitHealthBar : MonoBehaviour
 
         slider.value =
             displayedValue;
+
+        UpdateHealthColor();
+    }
+
+    private void UpdateHealthColor()
+    {
+        if (healthFill == null)
+            return;
+
+        float health = Mathf.Clamp01(displayedValue);
+        // Green at full health, yellow at half, red at 20%, black at zero.
+        Color color = health <= 0.2f
+            ? Color.Lerp(emptyHealthColor, lowHealthColor, health / 0.2f)
+            : health <= 0.5f
+                ? Color.Lerp(lowHealthColor, halfHealthColor, (health - 0.2f) / 0.3f)
+                : Color.Lerp(halfHealthColor, fullHealthColor, (health - 0.5f) / 0.5f);
+
+        if (healthPopPlaying)
+        {
+            float progress = Mathf.Clamp01((Time.time - healthPopStartTime) /
+                Mathf.Max(healthPopDuration, 0.01f));
+            float easedProgress = 1f - (1f - progress) * (1f - progress);
+            Color flashColor = new Color(1f, 1f, 1f, color.a);
+            color = Color.Lerp(flashColor, color, easedProgress);
+        }
+
+        if (healthFill.color != color)
+            healthFill.color = color;
     }
 
 
@@ -772,5 +795,8 @@ public class UnitHealthBar : MonoBehaviour
 
 
         ResetDamageAnimation();
+        healthPopPlaying = false;
+        ApplyHealthBarScale();
+        UpdateHealthColor();
     }
 }

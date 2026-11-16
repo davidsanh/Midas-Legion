@@ -61,6 +61,18 @@ public class WorldMapGenerator : MonoBehaviour
     private int oceanDepthResolution = 256;
 
 
+    [Header("Flat Area Simplification")]
+
+    [SerializeField] private bool simplifyFlatAreas = true;
+
+    [Tooltip("Maximum vertical difference from the original mesh, in local terrain units. Only nearly coplanar patches are merged. Regenerate terrain to apply.")]
+    [Min(0f)]
+    [SerializeField] private float flatAreaHeightError = 0.001f;
+
+    [Tooltip("Maximum difference in triangle slope within a flat patch. Smaller values preserve more shading detail.")]
+    [Range(0f, 5f)]
+    [SerializeField] private float flatAreaNormalAngle = 0.5f;
+
     [Header("Coastline Subdivision")]
 
     [Tooltip("Number of recursive subdivision passes near the coastline.")]
@@ -150,6 +162,9 @@ public class WorldMapGenerator : MonoBehaviour
     private Mesh landMesh;
     private Mesh oceanMesh;
     private Mesh oceanDepthMesh;
+
+    // Clipping completes before the next triangle is processed, so one buffer is sufficient.
+    private readonly List<Vector2> clippingPolygon = new List<Vector2>(6);
 
 
     private void OnEnable()
@@ -266,6 +281,8 @@ public class WorldMapGenerator : MonoBehaviour
         if (!ValidateInputs())
             return;
 
+        Initialize();
+
 
         landResolution =
             Mathf.Max(
@@ -290,18 +307,37 @@ public class WorldMapGenerator : MonoBehaviour
 
 
         CreateLandMesh(
-            out landMesh
+            out Mesh newLandMesh
         );
 
 
         CreateOceanMesh(
-            out oceanMesh
+            out Mesh newOceanMesh
         );
 
 
-        CreateOceanDepthMesh(
-            out oceanDepthMesh
-        );
+        Mesh newOceanDepthMesh;
+        if (oceanResolution == oceanDepthResolution)
+            CreateOceanDepthFromSurface(newOceanMesh, out newOceanDepthMesh);
+        else
+            CreateOceanDepthMesh(out newOceanDepthMesh);
+
+        // Simplify only after the ocean depth has been constructed from the full
+        // surface topology, otherwise flat water could erase seabed detail.
+        if (simplifyFlatAreas)
+        {
+            FlatTerrainMeshSimplifier.Simplify(newLandMesh, flatAreaHeightError, flatAreaNormalAngle);
+            FlatTerrainMeshSimplifier.Simplify(newOceanMesh, flatAreaHeightError, flatAreaNormalAngle);
+            FlatTerrainMeshSimplifier.Simplify(newOceanDepthMesh, flatAreaHeightError, flatAreaNormalAngle);
+        }
+
+        // Only release meshes owned by this component, never imported or saved mesh assets.
+        ReleaseGeneratedMesh(landMesh);
+        ReleaseGeneratedMesh(oceanMesh);
+        ReleaseGeneratedMesh(oceanDepthMesh);
+        landMesh = newLandMesh;
+        oceanMesh = newOceanMesh;
+        oceanDepthMesh = newOceanDepthMesh;
 
 
         landMeshFilter.sharedMesh =
@@ -327,11 +363,11 @@ public class WorldMapGenerator : MonoBehaviour
         Debug.Log(
             $"WorldMapGenerator generated. " +
             $"Land: {landMesh.vertexCount} verts / " +
-            $"{landMesh.triangles.Length / 3} tris | " +
+            $"{landMesh.GetIndexCount(0) / 3} tris | " +
             $"Ocean: {oceanMesh.vertexCount} verts / " +
-            $"{oceanMesh.triangles.Length / 3} tris | " +
+            $"{oceanMesh.GetIndexCount(0) / 3} tris | " +
             $"Ocean Depth: {oceanDepthMesh.vertexCount} verts / " +
-            $"{oceanDepthMesh.triangles.Length / 3} tris | " +
+            $"{oceanDepthMesh.GetIndexCount(0) / 3} tris | " +
             $"Locked Coast Vertices: {oceanCoastVertices.Count}",
             this
         );
@@ -372,6 +408,13 @@ public class WorldMapGenerator : MonoBehaviour
             return false;
         }
 
+
+        if (!heightMap.isReadable || !landOceanMask.isReadable || !bathymetryMap.isReadable ||
+            (globalMask != null && !globalMask.isReadable))
+        {
+            Debug.LogWarning("WorldMapGenerator: Enable Read/Write on all input textures.", this);
+            return false;
+        }
 
         return true;
     }
@@ -607,23 +650,11 @@ public class WorldMapGenerator : MonoBehaviour
             l2 != l0;
 
 
-        Vector2 center =
-            (uv0 + uv1 + uv2) / 3f;
-
-
-        bool nearCoast =
-            IsNearCoast(m0) ||
-            IsNearCoast(m1) ||
-            IsNearCoast(m2) ||
-            IsNearCoast(
-                SampleMask(center)
-            );
-
-
-        if (
-            depth < coastSubdivisionIterations &&
-            (mixed || nearCoast)
-        )
+        // No coastline proximity samples are needed once subdivision is exhausted.
+        // Mixed triangles already require subdivision, so avoid their centroid sample too.
+        if (depth < coastSubdivisionIterations &&
+            (mixed || IsNearCoast(m0) || IsNearCoast(m1) || IsNearCoast(m2) ||
+             IsNearCoast(SampleMask((uv0 + uv1 + uv2) / 3f))))
         {
             Vector2 uv01 =
                 (uv0 + uv1) * 0.5f;
@@ -765,23 +796,11 @@ public class WorldMapGenerator : MonoBehaviour
             l2 != l0;
 
 
-        Vector2 center =
-            (uv0 + uv1 + uv2) / 3f;
-
-
-        bool nearCoast =
-            IsNearCoast(m0) ||
-            IsNearCoast(m1) ||
-            IsNearCoast(m2) ||
-            IsNearCoast(
-                SampleMask(center)
-            );
-
-
-        if (
-            depth < coastSubdivisionIterations &&
-            (mixed || nearCoast)
-        )
+        // No coastline proximity samples are needed once subdivision is exhausted.
+        // Mixed triangles already require subdivision, so avoid their centroid sample too.
+        if (depth < coastSubdivisionIterations &&
+            (mixed || IsNearCoast(m0) || IsNearCoast(m1) || IsNearCoast(m2) ||
+             IsNearCoast(SampleMask((uv0 + uv1 + uv2) / 3f))))
         {
             Vector2 uv01 =
                 (uv0 + uv1) * 0.5f;
@@ -886,8 +905,8 @@ public class WorldMapGenerator : MonoBehaviour
 
         HashSet<VertexKey> coastVertices)
     {
-        List<Vector2> polygon =
-            new List<Vector2>(6);
+        List<Vector2> polygon = clippingPolygon;
+        polygon.Clear();
 
 
         AddClippedVertex(
@@ -1082,10 +1101,7 @@ public class WorldMapGenerator : MonoBehaviour
 
 
             if (
-                Vector2.Distance(
-                    polygon[i],
-                    polygon[previous]
-                ) < 0.000001f
+                (polygon[i] - polygon[previous]).sqrMagnitude < 0.000000000001f
             )
             {
                 polygon.RemoveAt(i);
@@ -1093,6 +1109,38 @@ public class WorldMapGenerator : MonoBehaviour
         }
     }
 
+
+    private void CreateOceanDepthFromSurface(Mesh surface, out Mesh mesh)
+    {
+        // The two ocean generators use identical subdivision and clipping rules.
+        // Reuse their topology when resolutions match, keeping the coast locks
+        // recorded during surface generation before lowering interior vertices.
+        var vertices = new List<Vector3>(surface.vertexCount);
+        var uvs = new List<Vector2>(surface.vertexCount);
+        var triangles = new List<int>((int)surface.GetIndexCount(0));
+        surface.GetVertices(vertices);
+        surface.GetUVs(0, uvs);
+        surface.GetTriangles(triangles, 0);
+        ApplyBathymetry(vertices, uvs);
+        mesh = CreateMesh("OceanDepthMesh", vertices, uvs, triangles);
+    }
+
+    private void ReleaseGeneratedMesh(Mesh mesh)
+    {
+        if (mesh == null) return;
+#if UNITY_EDITOR
+        if (UnityEditor.EditorUtility.IsPersistent(mesh)) return;
+#endif
+        if (Application.isPlaying) Destroy(mesh);
+        else DestroyImmediate(mesh);
+    }
+
+    private void OnDestroy()
+    {
+        ReleaseGeneratedMesh(landMesh);
+        ReleaseGeneratedMesh(oceanMesh);
+        ReleaseGeneratedMesh(oceanDepthMesh);
+    }
 
     private void CreateOceanDepthMesh(
         out Mesh mesh)
@@ -1249,23 +1297,11 @@ public class WorldMapGenerator : MonoBehaviour
             l2 != l0;
 
 
-        Vector2 center =
-            (uv0 + uv1 + uv2) / 3f;
-
-
-        bool nearCoast =
-            IsNearCoast(m0) ||
-            IsNearCoast(m1) ||
-            IsNearCoast(m2) ||
-            IsNearCoast(
-                SampleMask(center)
-            );
-
-
-        if (
-            depth < coastSubdivisionIterations &&
-            (mixed || nearCoast)
-        )
+        // No coastline proximity samples are needed once subdivision is exhausted.
+        // Mixed triangles already require subdivision, so avoid their centroid sample too.
+        if (depth < coastSubdivisionIterations &&
+            (mixed || IsNearCoast(m0) || IsNearCoast(m1) || IsNearCoast(m2) ||
+             IsNearCoast(SampleMask((uv0 + uv1 + uv2) / 3f))))
         {
             Vector2 uv01 =
                 (uv0 + uv1) * 0.5f;
@@ -1578,76 +1614,29 @@ public class WorldMapGenerator : MonoBehaviour
     }
 
 
-    private float SmoothHeight(
-        Vector2 uv,
-        float originalValue)
+    private float SmoothHeight(Vector2 uv, float originalValue)
     {
-        float value =
-            originalValue;
-
-
-        for (
-            int iteration = 0;
-            iteration < smoothingIterations;
-            iteration++)
+        // Every pass blends toward the same neighborhood average. Sample it once,
+        // retaining the original per-pass Lerp order and height-power behavior.
+        float sum = 0f;
+        float texelX = 1f / heightMap.width;
+        float texelY = 1f / heightMap.height;
+        for (int y = -1; y <= 1; y++)
         {
-            float sum = 0f;
-            int count = 0;
-
-
-            for (
-                int y = -1;
-                y <= 1;
-                y++)
+            for (int x = -1; x <= 1; x++)
             {
-                for (
-                    int x = -1;
-                    x <= 1;
-                    x++)
-                {
-                    Vector2 offset =
-                        new Vector2(
-                            (float)x /
-                            heightMap.width,
-
-                            (float)y /
-                            heightMap.height
-                        );
-
-
-                    sum +=
-                        heightMap.GetPixelBilinear(
-                            Mathf.Clamp01(
-                                uv.x + offset.x
-                            ),
-
-                            Mathf.Clamp01(
-                                uv.y + offset.y
-                            )
-                        ).grayscale;
-
-
-                    count++;
-                }
+                sum += heightMap.GetPixelBilinear(
+                    Mathf.Clamp01(uv.x + x * texelX),
+                    Mathf.Clamp01(uv.y + y * texelY)).grayscale;
             }
-
-
-            float average =
-                sum / count;
-
-
-            value =
-                Mathf.Lerp(
-                    value,
-                    average,
-                    smoothingStrength
-                );
         }
 
-
+        float average = sum / 9;
+        float value = originalValue;
+        for (int iteration = 0; iteration < smoothingIterations; iteration++)
+            value = Mathf.Lerp(value, average, smoothingStrength);
         return value;
     }
-
 
     private float SampleMask(
         Vector2 uv)
@@ -1729,7 +1718,8 @@ public class WorldMapGenerator : MonoBehaviour
 
         mesh.SetTriangles(
             triangles,
-            0
+            0,
+            false
         );
 
 

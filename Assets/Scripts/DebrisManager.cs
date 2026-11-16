@@ -22,7 +22,7 @@ using System.Collections.Generic;
 //      ↓
 // Mesh + transform captured
 //      ↓
-// Combined mesh rebuilt immediately
+// Combined chunk mesh rebuilt in LateUpdate
 //      ↓
 // Original shard destroyed
 //
@@ -51,7 +51,7 @@ public class DebrisManager : MonoBehaviour
         "Whether combined debris casts shadows."
     )]
     [SerializeField]
-    private bool castShadows = true;
+    private bool castShadows = false;
 
 
     [Tooltip(
@@ -93,6 +93,8 @@ public class DebrisManager : MonoBehaviour
     private class DebrisGroup
     {
         public Material material;
+        public Vector2Int cell;
+        public bool dirty;
 
         public GameObject gameObject;
 
@@ -214,7 +216,7 @@ public class DebrisManager : MonoBehaviour
         Matrix4x4 worldMatrix)
     {
         DebrisGroup group =
-            GetOrCreateGroup(material);
+            GetOrCreateGroup(material, worldMatrix.GetColumn(3));
 
 
         // ========================================================
@@ -255,16 +257,8 @@ public class DebrisManager : MonoBehaviour
 
 
         // ========================================================
-        // IMMEDIATELY REBUILD
-        // ========================================================
-        //
-        // This happens BEFORE the original shard is destroyed.
-        //
-        // Therefore there is never a frame where the shard has
-        // disappeared but the static debris has not appeared.
-        // ========================================================
-
-        RebuildGroup(group);
+        // Batch all settled pieces into one rebuild per dirty chunk each frame.
+        group.dirty = true;
     }
 
 
@@ -273,11 +267,12 @@ public class DebrisManager : MonoBehaviour
     // ============================================================
 
     private DebrisGroup GetOrCreateGroup(
-        Material material)
+        Material material, Vector3 position)
     {
+        Vector2Int cell = new Vector2Int(Mathf.FloorToInt(position.x / 8f), Mathf.FloorToInt(position.z / 8f));
         foreach (DebrisGroup group in groups)
         {
-            if (group.material == material)
+            if (group.material == material && group.cell == cell && group.entries.Count < 128)
             {
                 return group;
             }
@@ -348,6 +343,7 @@ public class DebrisManager : MonoBehaviour
             new DebrisGroup
             {
                 material = material,
+                cell = cell,
 
                 gameObject = groupObject,
 
@@ -515,32 +511,14 @@ public class DebrisManager : MonoBehaviour
                     continue;
 
 
-                for (int i = 0;
-                     i < group.entries.Count;
-                     i++)
+                // Entries are appended in time order, so only each chunk's head can be oldest.
+                if (group.entries.Count > 0 && group.entries[0].creationTime < oldestTime)
                 {
-                    DebrisEntry entry =
-                        group.entries[i];
-
-
-                    if (entry.creationTime <
-                        oldestTime)
-                    {
-                        oldestTime =
-                            entry.creationTime;
-
-
-                        oldestGroup =
-                            group;
-
-
-                        oldestIndex =
-                            i;
-                    }
+                    oldestTime = group.entries[0].creationTime;
+                    oldestGroup = group;
+                    oldestIndex = 0;
                 }
             }
-
-
             // ====================================================
             // NOTHING FOUND
             // ====================================================
@@ -567,8 +545,7 @@ public class DebrisManager : MonoBehaviour
             // REBUILD AFFECTED GROUP
             // ====================================================
 
-            RebuildGroup(
-                oldestGroup);
+            oldestGroup.dirty = true;
         }
     }
 
@@ -613,8 +590,28 @@ public class DebrisManager : MonoBehaviour
     // ON DESTROY
     // ============================================================
 
+    private void LateUpdate()
+    {
+        for (int i = groups.Count - 1; i >= 0; i--)
+        {
+            DebrisGroup group = groups[i];
+            if (group.entries.Count == 0)
+            {
+                if (group.combinedMesh != null) Destroy(group.combinedMesh);
+                Destroy(group.gameObject);
+                groups.RemoveAt(i);
+            }
+            else if (group.dirty)
+            {
+                RebuildGroup(group);
+                group.dirty = false;
+            }
+        }
+    }
+
     private void OnDestroy()
     {
+        ClearAllDebris();
         if (Instance == this)
         {
             Instance = null;

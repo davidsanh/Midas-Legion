@@ -74,12 +74,7 @@ public class NormalMapTerrain : MonoBehaviour
     private float normalStrength = 1f;
 
 
-    [Tooltip(
-        "Controls the amount of smoothing applied to the reconstructed height."
-    )]
-    [Range(0f, 1f)]
-    [SerializeField]
-    private float heightSmoothing = 0.1f;
+
 
 
     [Tooltip("Changes the distribution of the reconstructed height values.")]

@@ -23,8 +23,12 @@ public abstract class Selectable : MonoBehaviour
 
     protected virtual void Awake()
     {
-        highlighted = transform.Find("Highlighted").gameObject;
-        selected = transform.Find("Selected").gameObject;
+        highlighted = transform.Find("Highlighted")?.gameObject;
+        selected = transform.Find("Selected")?.gameObject;
+
+        TacticalMarkerRendering.ConfigureUnit(gameObject);
+        TacticalMarkerRendering.ConfigureMarker(highlighted);
+        TacticalMarkerRendering.ConfigureMarker(selected);
 
         if (highlighted != null)
             highlighted.SetActive(false);

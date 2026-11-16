@@ -3,475 +3,154 @@ Shader "Custom/Height Fade"
     Properties
     {
         _FadeColor ("Fog Color", Color) = (0.25, 0.35, 0.45, 1)
-
         _FadeStartY ("Fade Start Y", Float) = -5
-
         _FadeEndY ("Fade End Y", Float) = -20
-
         _FadeCurve ("Fade Curve", Range(0.1, 5.0)) = 1
-
         _FadeStrength ("Fade Strength", Range(0, 1)) = 1
-
-        _NoiseTexture ("Large Smoke Noise", 2D) = "white" {}
-
-        _NoiseScale ("Large Noise Scale", Float) = 0.04
-
-        _NoiseSpeedX ("Noise Speed X", Float) = 0.01
-
-        _NoiseSpeedY ("Noise Speed Y", Float) = 0.005
-
-        _NoiseStrength ("Noise Strength", Range(0, 1)) = 0.5
-
-        _NoiseContrast ("Noise Contrast", Range(0.1, 5.0)) = 1
-
-        _DetailTexture ("Detail Smoke Noise", 2D) = "white" {}
-
-        _DetailScale ("Detail Noise Scale", Float) = 0.12
-
-        _DetailSpeedX ("Detail Speed X", Float) = -0.02
-
-        _DetailSpeedY ("Detail Speed Y", Float) = 0.01
-
-        _DetailStrength ("Detail Strength", Range(0, 1)) = 0.25
-
         _FogOpacity ("Fog Opacity", Range(0, 1)) = 0.8
-
+        [Enum(Painted Surface XZ,0,Triplanar,1)] _ProjectionMode ("Noise Projection", Float) = 0
+        _SurfaceNoiseMotion ("Noise Motion (0 = Surface Locked)", Range(0,1)) = 1
+        _FlowDirection ("Smoke Flow Direction (World XZ)", Vector) = (1,0.35,0,0)
+        _FlowSpeed ("Smoke Flow Speed (World Units Per Second)", Float) = 0.5
+        _SmokeDistortion ("Smoke Billowing", Range(0,1)) = 0.3
+        _NoiseTexture ("Large Smoke Noise", 2D) = "white" {}
+        _NoiseScale ("Large Noise Scale", Float) = 0.04
+        _NoiseStrength ("Noise Strength", Range(0, 1)) = 0.5
+        _NoiseContrast ("Noise Contrast", Range(0.1, 5.0)) = 1
+        _DetailTexture ("Detail Smoke Noise", 2D) = "white" {}
+        _DetailScale ("Detail Noise Scale", Float) = 0.12
+        _DetailStrength ("Detail Strength", Range(0, 1)) = 0.25
         _TriplanarSharpness ("Triplanar Sharpness", Range(1, 16)) = 4
     }
-
     SubShader
     {
-        Tags
-        {
-            "RenderPipeline" = "UniversalPipeline"
-        }
-
+        Tags { "RenderPipeline" = "UniversalPipeline" }
         Pass
         {
             Name "Height Fade"
-
             ZWrite Off
             ZTest Always
             Cull Off
-
             HLSLPROGRAM
-
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
-            TEXTURE2D(_NoiseTexture);
-            SAMPLER(sampler_NoiseTexture);
+            TEXTURE2D(_NoiseTexture); SAMPLER(sampler_NoiseTexture);
+            TEXTURE2D(_DetailTexture); SAMPLER(sampler_DetailTexture);
+            CBUFFER_START(UnityPerMaterial)
+                float4 _FadeColor;
+                float _FadeStartY, _FadeEndY, _FadeCurve, _FadeStrength, _FogOpacity;
+                float _ProjectionMode, _SurfaceNoiseMotion, _TriplanarSharpness;
+                float4 _FlowDirection;
+                float _FlowSpeed, _SmokeDistortion;
+                float _NoiseScale, _NoiseStrength, _NoiseContrast;
+                float _DetailScale, _DetailStrength;
+            CBUFFER_END
 
-            TEXTURE2D(_DetailTexture);
-            SAMPLER(sampler_DetailTexture);
-
-            float4 _FadeColor;
-
-            float _FadeStartY;
-            float _FadeEndY;
-
-            float _FadeCurve;
-            float _FadeStrength;
-
-            float _NoiseScale;
-            float _NoiseSpeedX;
-            float _NoiseSpeedY;
-            float _NoiseStrength;
-            float _NoiseContrast;
-
-            float _DetailScale;
-            float _DetailSpeedX;
-            float _DetailSpeedY;
-            float _DetailStrength;
-
-            float _FogOpacity;
-
-            float _TriplanarSharpness;
-
-            // ----------------------------------------------------
-            // RECONSTRUCT WORLD NORMAL FROM DEPTH
-            // ----------------------------------------------------
-
-            float3 ReconstructWorldNormal(
-                float2 uv,
-                float3 worldPosition)
+            float DeviceDepth(float rawDepth)
             {
-                float2 texelSize =
-                    1.0 / _ScreenParams.xy;
-
-                float2 uvX =
-                    uv +
-                    float2(texelSize.x, 0);
-
-                float2 uvY =
-                    uv +
-                    float2(0, texelSize.y);
-
-                float depthX =
-                    SampleSceneDepth(uvX);
-
-                float depthY =
-                    SampleSceneDepth(uvY);
-
-                float3 worldPositionX =
-                    ComputeWorldSpacePosition(
-                        uvX,
-                        depthX,
-                        UNITY_MATRIX_I_VP
-                    );
-
-                float3 worldPositionY =
-                    ComputeWorldSpacePosition(
-                        uvY,
-                        depthY,
-                        UNITY_MATRIX_I_VP
-                    );
-
-                float3 derivativeX =
-                    worldPositionX -
-                    worldPosition;
-
-                float3 derivativeY =
-                    worldPositionY -
-                    worldPosition;
-
-                float3 normal =
-                    cross(
-                        derivativeY,
-                        derivativeX
-                    );
-
-                return normalize(normal);
+                #if UNITY_REVERSED_Z
+                    return rawDepth;
+                #else
+                    return lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
+                #endif
             }
 
-            // ----------------------------------------------------
-            // TRIPLANAR LARGE NOISE
-            // ----------------------------------------------------
-
-            float SampleLargeNoise(
-                float3 worldPosition,
-                float3 worldNormal)
+            float3 SurfacePosition(float2 uv, float rawDepth)
             {
-                float3 weights =
-                    pow(
-                        abs(worldNormal),
-                        _TriplanarSharpness
-                    );
-
-                weights /=
-                    max(
-                        weights.x +
-                        weights.y +
-                        weights.z,
-                        0.0001
-                    );
-
-                float2 uvXY =
-                    worldPosition.xy *
-                    _NoiseScale;
-
-                float2 uvXZ =
-                    worldPosition.xz *
-                    _NoiseScale;
-
-                float2 uvYZ =
-                    worldPosition.zy *
-                    _NoiseScale;
-
-                float2 movement =
-                    float2(
-                        _NoiseSpeedX,
-                        _NoiseSpeedY
-                    ) * _Time.y;
-
-                uvXY += movement;
-                uvXZ += movement;
-                uvYZ += movement;
-
-                float noiseXY =
-                    SAMPLE_TEXTURE2D(
-                        _NoiseTexture,
-                        sampler_NoiseTexture,
-                        uvXY
-                    ).r;
-
-                float noiseXZ =
-                    SAMPLE_TEXTURE2D(
-                        _NoiseTexture,
-                        sampler_NoiseTexture,
-                        uvXZ
-                    ).r;
-
-                float noiseYZ =
-                    SAMPLE_TEXTURE2D(
-                        _NoiseTexture,
-                        sampler_NoiseTexture,
-                        uvYZ
-                    ).r;
-
-                return
-                    noiseXY * weights.z +
-                    noiseXZ * weights.y +
-                    noiseYZ * weights.x;
+                return ComputeWorldSpacePosition(uv, DeviceDepth(rawDepth), UNITY_MATRIX_I_VP);
             }
 
-            // ----------------------------------------------------
-            // TRIPLANAR DETAIL NOISE
-            // ----------------------------------------------------
-
-            float SampleDetailNoise(
-                float3 worldPosition,
-                float3 worldNormal)
+            float3 SurfaceNormal(float2 uv, float depth, float3 positionWS)
             {
-                float3 weights =
-                    pow(
-                        abs(worldNormal),
-                        _TriplanarSharpness
-                    );
-
-                weights /=
-                    max(
-                        weights.x +
-                        weights.y +
-                        weights.z,
-                        0.0001
-                    );
-
-                float2 uvXY =
-                    worldPosition.xy *
-                    _DetailScale;
-
-                float2 uvXZ =
-                    worldPosition.xz *
-                    _DetailScale;
-
-                float2 uvYZ =
-                    worldPosition.zy *
-                    _DetailScale;
-
-                float2 movement =
-                    float2(
-                        _DetailSpeedX,
-                        _DetailSpeedY
-                    ) * _Time.y;
-
-                uvXY += movement;
-                uvXZ += movement;
-                uvYZ += movement;
-
-                float noiseXY =
-                    SAMPLE_TEXTURE2D(
-                        _DetailTexture,
-                        sampler_DetailTexture,
-                        uvXY
-                    ).r;
-
-                float noiseXZ =
-                    SAMPLE_TEXTURE2D(
-                        _DetailTexture,
-                        sampler_DetailTexture,
-                        uvXZ
-                    ).r;
-
-                float noiseYZ =
-                    SAMPLE_TEXTURE2D(
-                        _DetailTexture,
-                        sampler_DetailTexture,
-                        uvYZ
-                    ).r;
-
-                return
-                    noiseXY * weights.z +
-                    noiseXZ * weights.y +
-                    noiseYZ * weights.x;
+                // Scaled viewport texels, choosing neighbours on the same surface.
+                float2 texel = rcp(GetScaledScreenParams().xy);
+                float2 leftUV = saturate(uv - float2(texel.x, 0));
+                float2 rightUV = saturate(uv + float2(texel.x, 0));
+                float2 downUV = saturate(uv - float2(0, texel.y));
+                float2 upUV = saturate(uv + float2(0, texel.y));
+                float left = SampleSceneDepth(leftUV), right = SampleSceneDepth(rightUV);
+                float down = SampleSceneDepth(downUV), up = SampleSceneDepth(upUV);
+                float3 dx = abs(left - depth) < abs(right - depth)
+                    ? positionWS - SurfacePosition(leftUV, left)
+                    : SurfacePosition(rightUV, right) - positionWS;
+                float3 dy = abs(down - depth) < abs(up - depth)
+                    ? positionWS - SurfacePosition(downUV, down)
+                    : SurfacePosition(upUV, up) - positionWS;
+                return SafeNormalize(cross(dy, dx));
             }
 
-            // ----------------------------------------------------
-            // FRAGMENT
-            // ----------------------------------------------------
+            float SampleProjectedNoise(TEXTURE2D_PARAM(noiseTexture, noiseSampler),
+                float3 positionWS, float3 weights, float scale, float2 movement)
+            {
+                if (_ProjectionMode < 0.5)
+                    return SAMPLE_TEXTURE2D(noiseTexture, noiseSampler, positionWS.xz * scale + movement).r;
+                return SAMPLE_TEXTURE2D(noiseTexture, noiseSampler, positionWS.zy * scale + movement).r * weights.x
+                    + SAMPLE_TEXTURE2D(noiseTexture, noiseSampler, positionWS.xz * scale + movement).r * weights.y
+                    + SAMPLE_TEXTURE2D(noiseTexture, noiseSampler, positionWS.xy * scale + movement).r * weights.z;
+            }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                float2 uv =
-                    input.texcoord;
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                half4 sceneColor = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, input.texcoord);
+                if (_FadeStrength <= 0 || _FogOpacity <= 0) return sceneColor;
 
-                // ------------------------------------------------
-                // SCENE COLOR
-                // ------------------------------------------------
+                // The color blit's UV may include RTHandle scaling. Depth and
+                // inverse projection require normalized viewport UVs instead.
+                float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
+                float depth = SampleSceneDepth(uv);
+                #if UNITY_REVERSED_Z
+                    if (depth <= 0.000001) return sceneColor;
+                #else
+                    if (depth >= 0.999999) return sceneColor;
+                #endif
 
-                half4 sceneColor =
-                    SAMPLE_TEXTURE2D_X(
-                        _BlitTexture,
-                        sampler_LinearClamp,
-                        uv
-                    );
+                float3 positionWS = SurfacePosition(uv, depth);
+                float fade = saturate((_FadeStartY - positionWS.y) / max(_FadeStartY - _FadeEndY, 0.0001));
+                // A continuous threshold replaces the old hard Y=0 cutoff.
+                fade = pow(smoothstep(0, 1, fade), max(_FadeCurve, 0.001));
+                if (fade <= 0) return sceneColor;
 
-                // ------------------------------------------------
-                // SCENE DEPTH
-                // ------------------------------------------------
+                float3 weights = float3(0, 1, 0);
+                if (_ProjectionMode > 0.5)
+                {
+                    weights = pow(abs(SurfaceNormal(uv, depth, positionWS)), max(_TriplanarSharpness, 1));
+                    weights /= max(weights.x + weights.y + weights.z, 0.0001);
+                }
 
-                float depth =
-                    SampleSceneDepth(uv);
-
-                // ------------------------------------------------
-                // WORLD POSITION
-                // ------------------------------------------------
-
-                float3 worldPosition =
-                    ComputeWorldSpacePosition(
-                        uv,
-                        depth,
-                        UNITY_MATRIX_I_VP
-                    );
-
-                float worldY =
-                    worldPosition.y;
-
-                // ------------------------------------------------
-                // WORLD NORMAL
-                // ------------------------------------------------
-
-                float3 worldNormal =
-                    ReconstructWorldNormal(
-                        uv,
-                        worldPosition
-                    );
-
-                // ------------------------------------------------
-                // BELOW ZERO
-                // ------------------------------------------------
-
-                float belowZero =
-                    step(worldY, 0.0);
-
-                // ------------------------------------------------
-                // BASE HEIGHT FOG
-                // ------------------------------------------------
-
-                float fade =
-                    saturate(
-                        (_FadeStartY - worldY) /
-                        (_FadeStartY - _FadeEndY)
-                    );
-
-                fade =
-                    pow(
-                        fade,
-                        _FadeCurve
-                    );
-
-                // ------------------------------------------------
-                // LARGE NOISE
-                // ------------------------------------------------
-
-                float largeNoise =
-                    SampleLargeNoise(
-                        worldPosition,
-                        worldNormal
-                    );
-
-                largeNoise =
-                    saturate(
-                        (largeNoise - 0.5) *
-                        _NoiseContrast +
-                        0.5
-                    );
-
-                // ------------------------------------------------
-                // DETAIL NOISE
-                // ------------------------------------------------
-
-                float detailNoise =
-                    SampleDetailNoise(
-                        worldPosition,
-                        worldNormal
-                    );
-
-                // ------------------------------------------------
-                // CENTER NOISE
-                // ------------------------------------------------
-
-                float largeVariation =
-                    (largeNoise - 0.5) *
-                    2.0;
-
-                float detailVariation =
-                    (detailNoise - 0.5) *
-                    2.0;
-
-                // ------------------------------------------------
-                // ADDITIVE SMOKE VARIATION
-                // ------------------------------------------------
-
-                float smokeVariation =
-                    largeVariation *
-                    _NoiseStrength;
-
-                smokeVariation +=
-                    detailVariation *
-                    _DetailStrength;
-
-                // ------------------------------------------------
-                // ADD NOISE ON TOP OF BASE FOG
-                // ------------------------------------------------
-
-                float fogDensity =
-                    fade +
-                    smokeVariation * fade;
-
-                // ------------------------------------------------
-                // NEVER REMOVE BASE FOG
-                // ------------------------------------------------
-
-                fogDensity =
-                    max(
-                        fogDensity,
-                        fade
-                    );
-
-                // ------------------------------------------------
-                // STRENGTH
-                // ------------------------------------------------
-
-                fogDensity *=
-                    _FadeStrength;
-
-                fogDensity *=
-                    _FogOpacity;
-
-                // ------------------------------------------------
-                // ONLY BELOW Y = 0
-                // ------------------------------------------------
-
-                fogDensity *=
-                    belowZero;
-
-                fogDensity =
-                    saturate(
-                        fogDensity
-                    );
-
-                // ------------------------------------------------
-                // FINAL FOG
-                // ------------------------------------------------
-
-                float3 finalColor =
-                    lerp(
-                        sceneColor.rgb,
-                        _FadeColor.rgb,
-                        fogDensity
-                    );
-
-                return half4(
-                    finalColor,
-                    sceneColor.a
-                );
+                float time = _Time.y * saturate(_SurfaceNoiseMotion);
+                float2 flow = _FlowDirection.xy / max(length(_FlowDirection.xy), 0.0001);
+                // Advect both layers in world units BEFORE applying their scales.
+                // Independent UV speeds make differently sized layers slide apart.
+                float3 smokePosition = positionWS - float3(flow.x, 0, flow.y) * max(_FlowSpeed, 0) * time;
+                float variation = 0;
+                float largeNoise = 0.5;
+                if (_NoiseStrength > 0 || (_DetailStrength > 0 && _SmokeDistortion > 0))
+                {
+                    largeNoise = SampleProjectedNoise(TEXTURE2D_ARGS(_NoiseTexture, sampler_NoiseTexture),
+                        smokePosition, weights, _NoiseScale, float2(0, 0));
+                    float noise = saturate((largeNoise - 0.5) * _NoiseContrast + 0.5);
+                    variation += (noise - 0.5) * 2 * _NoiseStrength;
+                }
+                if (_DetailStrength > 0)
+                {
+                    // Warp the finer layer with the broad smoke shapes. Reuse the
+                    // large sample so billowing adds no extra texture fetches.
+                    float2 distortion = (largeNoise - 0.5) * _SmokeDistortion * float2(0.8, -0.6);
+                    float detail = SampleProjectedNoise(TEXTURE2D_ARGS(_DetailTexture, sampler_DetailTexture),
+                        smokePosition, weights, _DetailScale, float2(0.37, 0.61) + distortion);
+                    variation += (detail - 0.5) * 2 * _DetailStrength;
+                }
+                // Negative variation must thin the smoke too; clamping it away
+                // previously flattened high-opacity areas into a solid tint.
+                float density = saturate(fade * max(1 + variation, 0) * _FadeStrength * _FogOpacity);
+                return half4(lerp(sceneColor.rgb, _FadeColor.rgb, density), sceneColor.a);
             }
-
             ENDHLSL
         }
     }

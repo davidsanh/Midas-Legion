@@ -109,14 +109,9 @@ public class PlacementPathVisualizer : MonoBehaviour
     private int endTaperSamples = 1;
 
 
-    // ============================================================
-    // DEBUG
-    // ============================================================
 
-    [Header("Debug")]
 
-    [SerializeField]
-    private bool debugLogs = false;
+
 
 
     // ============================================================
@@ -136,7 +131,6 @@ public class PlacementPathVisualizer : MonoBehaviour
     // STATE
     // ============================================================
 
-    private bool pathVisible;
 
     private bool placementValid;
 
@@ -208,8 +202,6 @@ public class PlacementPathVisualizer : MonoBehaviour
 
     public void ShowPath()
     {
-        pathVisible =
-            true;
 
 
         gameObject.SetActive(
@@ -223,8 +215,6 @@ public class PlacementPathVisualizer : MonoBehaviour
 
     public void HidePath()
     {
-        pathVisible =
-            false;
 
 
         // --------------------------------------------------------

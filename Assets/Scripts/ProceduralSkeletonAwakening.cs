@@ -4,6 +4,37 @@ using UnityEngine;
 
 public class ProceduralSkeletonAwakening : MonoBehaviour
 {
+    private readonly List<SkeletonBone> deathBones = new List<SkeletonBone>();
+    private bool deathBonesPrepared;
+
+    public IReadOnlyList<SkeletonBone> GetDeathBones()
+    {
+        PrepareDeathBones();
+        return deathBones;
+    }
+
+    private void PrepareDeathBones()
+    {
+        if (deathBonesPrepared)
+            return;
+        deathBonesPrepared = true;
+        PrepareDeathBone(rightArm);
+        PrepareDeathBone(leftArm);
+        PrepareDeathBone(body);
+        PrepareDeathBone(leftLeg);
+        PrepareDeathBone(rightLeg);
+        PrepareDeathBone(skull);
+    }
+
+    private void PrepareDeathBone(BodyPart part)
+    {
+        if (part == null)
+            return;
+        SkeletonBone bone = SkeletonBone.CreateHidden(part.renderer, part.bone);
+        if (bone != null)
+            deathBones.Add(bone);
+    }
+
     // ============================================================
     // BODY PART
     // ============================================================
@@ -226,6 +257,8 @@ public class ProceduralSkeletonAwakening : MonoBehaviour
 
     private void Awake()
     {
+        PrepareDeathBones();
+
         propertyBlock =
             new MaterialPropertyBlock();
 

@@ -152,8 +152,6 @@ public class Boneguard : UnitCombat
             HandleAnimation;
 
 
-        OnStrafeChanged +=
-            HandleStrafeChanged;
 
 
         OnKnockbackChanged +=
@@ -178,8 +176,6 @@ public class Boneguard : UnitCombat
             HandleAnimation;
 
 
-        OnStrafeChanged -=
-            HandleStrafeChanged;
 
 
         OnKnockbackChanged -=
@@ -279,6 +275,7 @@ public class Boneguard : UnitCombat
 
 
         float targetSpeed = 0f;
+        float actualSpeed = CurrentMovementSpeed;
 
 
         if (CurrentState != UnitState.Dead &&
@@ -286,16 +283,24 @@ public class Boneguard : UnitCombat
             CurrentState != UnitState.Awakening &&
             !IsBeingKnockedBack)
         {
-            if (CurrentMovementSpeed > 0.001f)
+            if (actualSpeed > 0.05f && movementSpeed > 0f)
             {
                 targetSpeed =
                     Mathf.Lerp(
                         0f,
                         2f,
-                        CurrentMovementSpeed / movementSpeed);
+                        actualSpeed / movementSpeed);
             }
         }
 
+
+        // Stop immediately instead of leaving a residual walk blend.
+        if (targetSpeed <= 0f)
+        {
+            animationSpeedVelocity = 0f;
+            animator.SetFloat("Speed", 0f);
+            return;
+        }
 
         float smoothedSpeed =
             Mathf.SmoothDamp(
@@ -355,6 +360,7 @@ public class Boneguard : UnitCombat
 
         switch (state)
         {
+            case UnitState.HoldPosition:
             case UnitState.Idle:
 
                 animator.SetFloat(
@@ -380,7 +386,7 @@ public class Boneguard : UnitCombat
 
             case UnitState.Attacking:
 
-                // Do not reset StrafeDirection here.
+                // Remain stationary between attacks.
 
                 break;
 
@@ -400,51 +406,6 @@ public class Boneguard : UnitCombat
 
                 break;
         }
-    }
-
-
-    // ============================================================
-    // STRAFE ANIMATION
-    // ============================================================
-
-    private void HandleStrafeChanged(
-        StrafeDirection direction)
-    {
-        if (animator == null ||
-            !animator.enabled)
-            return;
-
-
-        float animationDirection = 0f;
-
-
-        switch (direction)
-        {
-            case StrafeDirection.Left:
-
-                animationDirection = 1f;
-
-                break;
-
-
-            case StrafeDirection.Right:
-
-                animationDirection = 2f;
-
-                break;
-
-
-            case StrafeDirection.None:
-
-                animationDirection = 0f;
-
-                break;
-        }
-
-
-        animator.SetFloat(
-            "StrafeDirection",
-            animationDirection);
     }
 
 

@@ -26,9 +26,7 @@ public class WorldCloudLayerController : MonoBehaviour
     [SerializeField]
     private float layerHeight = 0.5f;
 
-    [SerializeField]
-    [Range(0f, 1f)]
-    private float layerOpacityFalloff = 0.15f;
+
 
 
     [Header("Noise")]

@@ -34,22 +34,23 @@ Material:
     m_Ints: []
     m_Floats:
     - _DetailScale: 0.1
-    - _DetailSpeedX: -0.02
-    - _DetailSpeedY: -0.02
-    - _DetailStrength: 0.8
+    - _DetailStrength: 0.3
     - _EdgeNoiseStrength: 0.326
-    - _FadeCurve: 2
-    - _FadeEndY: -2
-    - _FadeStartY: -0.5
+    - _FadeCurve: 3
+    - _FadeEndY: -1.49
+    - _FadeStartY: 1
     - _FadeStrength: 1
+    - _FlowSpeed: 0.5
     - _FogOpacity: 1
-    - _NoiseContrast: 3
+    - _NoiseContrast: 1.6
     - _NoiseScale: 0.05
-    - _NoiseSpeedX: 0.05
-    - _NoiseSpeedY: 0.05
-    - _NoiseStrength: 1
+    - _NoiseStrength: 0.65
+    - _ProjectionMode: 0
+    - _SmokeDistortion: 0.3
+    - _SurfaceNoiseMotion: 1
     - _TriplanarSharpness: 16
     m_Colors:
     - _FadeColor: {r: 0.6761006, g: 0.8608592, b: 1, a: 1}
+    - _FlowDirection: {r: 1, g: 0.35, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

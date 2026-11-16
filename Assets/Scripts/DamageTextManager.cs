@@ -36,7 +36,22 @@ public class DamageTextManager : MonoBehaviour
         "Set to 0 for unlimited expansion."
     )]
     [SerializeField]
-    private int maximumPoolSize = 0;
+    private int maximumPoolSize = 150;
+
+    private struct PendingDamage
+    {
+        public Vector3 position;
+        public Vector3 direction;
+        public int amount;
+    }
+    private readonly Dictionary<Vector3Int, PendingDamage> pendingDamage = new();
+
+    private void LateUpdate()
+    {
+        foreach (PendingDamage damage in pendingDamage.Values)
+            SpawnDamage(damage.position, damage.direction, damage.amount);
+        pendingDamage.Clear();
+    }
 
 
     // ============================================================
@@ -278,6 +293,25 @@ public class DamageTextManager : MonoBehaviour
         Vector3 hitDirection,
         int damage)
     {
+        if (damage <= 0) return;
+        if (mainCamera == null) mainCamera = Camera.main;
+        if (mainCamera == null) return;
+        Vector3 viewport = mainCamera.WorldToViewportPoint(worldPosition);
+        if (viewport.z < mainCamera.nearClipPlane || viewport.z > mainCamera.farClipPlane ||
+            viewport.x < 0 || viewport.x > 1 || viewport.y < 0 || viewport.y > 1) return;
+        Vector3Int key = Vector3Int.FloorToInt(worldPosition * 2f);
+        if (pendingDamage.TryGetValue(key, out PendingDamage pending))
+        {
+            pending.amount += damage;
+            pendingDamage[key] = pending;
+        }
+        else if (pendingDamage.Count < 150)
+            pendingDamage.Add(key, new PendingDamage
+                { position = worldPosition, direction = hitDirection, amount = damage });
+    }
+
+    private void SpawnDamage(Vector3 worldPosition, Vector3 hitDirection, int damage)
+    {
         if (damage <= 0)
             return;
 
@@ -302,6 +336,8 @@ public class DamageTextManager : MonoBehaviour
 
     private DamageText GetDamageText()
     {
+        if (maximumPoolSize > 0 && activeDamageTexts.Count >= maximumPoolSize)
+            return null;
         // --------------------------------------------------------
         // REUSE
         // --------------------------------------------------------

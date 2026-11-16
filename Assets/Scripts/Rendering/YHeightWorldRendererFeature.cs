@@ -50,6 +50,8 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
         public YHeightWorldRenderPass(Material material)
         {
             this.material = material;
+            ConfigureInput(ScriptableRenderPassInput.Depth);
+            requiresIntermediateTexture = true;
 
             profilingSampler =
                 new ProfilingSampler("Y Height World");
@@ -68,7 +70,7 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
             TextureHandle source =
                 resourceData.activeColorTexture;
 
-            if (!source.IsValid())
+            if (!source.IsValid() || !resourceData.cameraDepthTexture.IsValid() || resourceData.isActiveTargetBackBuffer)
                 return;
 
             TextureDesc sourceDesc =
@@ -92,6 +94,8 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
                     source,
                     AccessFlags.Read
                 );
+                // Keep the sampled scene depth alive until this pass executes.
+                builder.UseTexture(resourceData.cameraDepthTexture, AccessFlags.Read);
 
                 builder.SetRenderAttachment(
                     destination,
