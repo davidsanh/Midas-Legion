@@ -66,7 +66,7 @@ public class UnitManager : MonoBehaviour
         }
 
         Instance = this;
-        if (!PlayerPrefs.HasKey(GameSettings.PreferenceKey) && QualitySettings.vSyncCount == 0)
+        if (!PlayerPrefs.HasKey(GameOptions.PreferenceKey) && QualitySettings.vSyncCount == 0)
             Application.targetFrameRate = maximumFrameRate;
     }
 

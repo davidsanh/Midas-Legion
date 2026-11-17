@@ -7,7 +7,8 @@ The command configures obstacles, rebuilds navigation, and saves the level.
   cannot walk through gaps between ropes and posts. Gaps between sections remain.
 - Yurts: the whole imported building receives one solid footprint. YurtSway
   cloth is excluded when measuring it, avoiding wind-expanded rendering bounds.
-- Rocks: actual rock geometry is included as Not Walkable.
+- Rocks: solid footprints cut the floor beneath each rock, including raised or
+  hollow meshes that previously left walkable space underneath.
 - Stones: decorative stone geometry is excluded.
 - Trees: only the fitted lower-trunk footprint blocks navigation.
 
@@ -21,3 +22,7 @@ fence/building footprint manually, disable Auto Fit on that component and edit
 the child Navigation Obstacle's modifier volume. Padding and Depth Below Base
 adjust automatically fitted footprints. These are static bake volumes with no
 runtime carving, colliders, or per-frame update scripts.
+
+The baker also uses a voxel size of at most 0.1 units to retain thin fence
+footprints. Use this command rather than the NavMesh Surface inspector's Bake
+button, which does not prepare environment footprints first.

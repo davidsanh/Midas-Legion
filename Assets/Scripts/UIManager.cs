@@ -14,7 +14,7 @@ public class UIManager : MonoBehaviour
         Archive,
         MyLegion,
         Achievements,
-        Settings,
+        Options,
         LevelPreview
     }
 
@@ -23,6 +23,10 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject gameTitle;
     [SerializeField] private GameObject inGameContainer;
     [SerializeField] private UnityEngine.UI.Button startGameButton;
+    [SerializeField] private AudioClip startGameSound;
+    [Tooltip("Gain for the quiet church bell recording, before VFX and Master volume.")]
+    [SerializeField, Range(0f, 6f)] private float startGameSoundGain = 4f;
+    private AudioSource startGameAudioSource;
     [SerializeField] private CanvasGroup fadeImage;
 
     [Header("UI Overlay Effect")]
@@ -32,7 +36,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject archivePanel;
     [SerializeField] private GameObject myLegionPanel;
     [SerializeField] private GameObject achievementsPanel;
-    [SerializeField] private GameObject settingsPanel;
+    [UnityEngine.Serialization.FormerlySerializedAs("settingsPanel")]
+    [SerializeField] private GameObject optionsPanel;
     [SerializeField] private GameObject levelPreviewContainer;
     [SerializeField] private GameObject popupPanel;
 
@@ -77,9 +82,11 @@ public class UIManager : MonoBehaviour
             startGameButton = inGameContainer.transform.Find("Start Game")?.GetComponent<UnityEngine.UI.Button>();
         UpdateGameTitleVisibility();
 
-        GameSettings.Initialize();
-        if (settingsPanel != null && settingsPanel.GetComponent<SettingsMenu>() == null)
-            settingsPanel.AddComponent<SettingsMenu>();
+        GameOptions.Initialize();
+        if (GetComponent<MusicManager>() == null)
+            gameObject.AddComponent<MusicManager>();
+        if (optionsPanel != null && optionsPanel.GetComponent<OptionsMenu>() == null)
+            optionsPanel.AddComponent<OptionsMenu>();
 
         DontDestroyOnLoad(gameObject);
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -277,8 +284,8 @@ public class UIManager : MonoBehaviour
         if (achievementsPanel != null)
             achievementsPanel.SetActive(false);
 
-        if (settingsPanel != null)
-            settingsPanel.SetActive(false);
+        if (optionsPanel != null)
+            optionsPanel.SetActive(false);
 
         if (levelPreviewContainer != null)
             levelPreviewContainer.SetActive(false);
@@ -309,10 +316,10 @@ public class UIManager : MonoBehaviour
 
                 break;
 
-            case UIState.Settings:
+            case UIState.Options:
 
-                if (settingsPanel != null)
-                    settingsPanel.SetActive(true);
+                if (optionsPanel != null)
+                    optionsPanel.SetActive(true);
 
                 break;
 
@@ -405,10 +412,10 @@ public class UIManager : MonoBehaviour
         );
     }
 
-    public void OpenSettings()
+    public void OpenOptions()
     {
         SetState(
-            UIState.Settings
+            UIState.Options
         );
     }
 
@@ -529,7 +536,7 @@ public class UIManager : MonoBehaviour
     {
         if (exitConfirmation == null)
         {
-            Transform parent = settingsPanel != null ? settingsPanel.transform.parent : topPanel.parent;
+            Transform parent = optionsPanel != null ? optionsPanel.transform.parent : topPanel.parent;
             exitConfirmation = ExitConfirmation.Create(parent, this);
         }
 
@@ -556,7 +563,11 @@ public class UIManager : MonoBehaviour
         UpdateStartGameButton();
     }
 
-    private void OnGameStateChanged(GameState state) => UpdateStartGameButton();
+    private void OnGameStateChanged(GameState state)
+    {
+        UpdateStartGameButton();
+        if (state == GameState.Battle) PlayStartGameSound();
+    }
 
     private void UpdateStartGameButton()
     {
@@ -568,7 +579,26 @@ public class UIManager : MonoBehaviour
     public void StartBattle()
     {
         if (GameStateManager.Instance != null && GameStateManager.Instance.CurrentState == GameState.Preparation)
+        {
             GameStateManager.Instance.StartBattle();
+        }
+    }
+
+    private void PlayStartGameSound()
+    {
+        if (startGameSound == null) return;
+        if (startGameAudioSource == null)
+        {
+            var player = new GameObject("Start Game Sound", typeof(AudioSource));
+            player.transform.SetParent(transform, false);
+            startGameAudioSource = player.GetComponent<AudioSource>();
+            startGameAudioSource.playOnAwake = false;
+            startGameAudioSource.spatialBlend = 0f;
+            startGameAudioSource.priority = 0;
+            // The default VFX channel follows saved VFX volume and live changes.
+            player.AddComponent<OptionsAudioSource>();
+        }
+        startGameAudioSource.PlayOneShot(startGameSound, startGameSoundGain);
     }
 
     private void OnDestroy()
@@ -619,8 +649,8 @@ public class UIManager : MonoBehaviour
         if (achievementsPanel != null)
             achievementsPanel.SetActive(false);
 
-        if (settingsPanel != null)
-            settingsPanel.SetActive(false);
+        if (optionsPanel != null)
+            optionsPanel.SetActive(false);
 
         if (levelPreviewContainer != null)
             levelPreviewContainer.SetActive(false);

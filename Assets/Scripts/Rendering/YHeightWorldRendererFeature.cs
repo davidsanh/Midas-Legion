@@ -5,6 +5,7 @@ using UnityEngine.Rendering.Universal;
 
 public class YHeightWorldRendererFeature : ScriptableRendererFeature
 {
+    public static float FogStartY { get; private set; } = 1f;
     [SerializeField]
     private Material material;
 
@@ -15,6 +16,7 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
 
     public override void Create()
     {
+        UpdateFogHeight();
         renderPass = new YHeightWorldRenderPass(material);
         renderPass.renderPassEvent = renderPassEvent;
     }
@@ -26,10 +28,18 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
         if (material == null)
             return;
 
+        UpdateFogHeight();
+
         if (renderingData.cameraData.cameraType == CameraType.Preview)
             return;
 
         renderer.EnqueuePass(renderPass);
+    }
+
+    private void UpdateFogHeight()
+    {
+        if (material != null && material.HasProperty("_FadeStartY"))
+            FogStartY = material.GetFloat("_FadeStartY");
     }
 
     protected override void Dispose(bool disposing)

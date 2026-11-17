@@ -27,7 +27,7 @@ public class HealthBarManager : MonoBehaviour
     private RectTransform sharedContainer;
     private Canvas sharedCanvas;
     private CanvasGroup visibilityGroup;
-    public bool HealthBarsVisible { get; private set; } = true;
+    public bool HealthBarsVisible { get; private set; }
     private Camera mainCamera;
     private readonly List<UnitBehavior> staleUnits = new();
 
@@ -55,7 +55,9 @@ public class HealthBarManager : MonoBehaviour
 
 
         Instance = this;
+        GameOptions.Initialize();
         CreateSharedCanvas();
+        SetHealthBarsVisible(GameOptions.Current.alwaysShowHealthbars);
     }
 
     private void CreateSharedCanvas()
@@ -91,7 +93,12 @@ public class HealthBarManager : MonoBehaviour
 
     public void ToggleHealthBars()
     {
-        HealthBarsVisible = !HealthBarsVisible;
+        SetHealthBarsVisible(!HealthBarsVisible);
+    }
+
+    public void SetHealthBarsVisible(bool visible)
+    {
+        HealthBarsVisible = visible;
         if (visibilityGroup != null)
             visibilityGroup.alpha = HealthBarsVisible ? 1f : 0f;
     }

@@ -76,13 +76,13 @@ public class UnitCommands : MonoBehaviour
             CancelAttackMove();
             if (TryGetEnemyUnderMouse(out UnitBehavior enemy))
                 Attack(enemy);
-            else if (TryGetDestination(out Vector3 destination))
-                Move(destination);
+            else if (TryGetDestination(out Vector3 destination, out Vector3 mouseWorldPosition))
+                Move(destination, mouseWorldPosition);
         }
         else if (IsAttackMovePending && mouse.leftButton.wasPressedThisFrame &&
-            TryGetDestination(out Vector3 destination))
+            TryGetDestination(out Vector3 destination, out Vector3 mouseWorldPosition))
         {
-            AttackMove(destination);
+            AttackMove(destination, mouseWorldPosition);
             CancelAttackMove();
         }
     }
@@ -90,14 +90,24 @@ public class UnitCommands : MonoBehaviour
     // Public entry points for UI buttons or other command input.
     public void Move(Vector3 destination)
     {
+        Move(destination, destination);
+    }
+
+    private void Move(Vector3 destination, Vector3 effectPosition)
+    {
         if (IssueGroupMove(destination, false))
-            CombatVFXManager.PlayMoveVFX(destination);
+            CombatVFXManager.PlayMoveVFX(effectPosition);
     }
 
     public void AttackMove(Vector3 destination)
     {
+        AttackMove(destination, destination);
+    }
+
+    private void AttackMove(Vector3 destination, Vector3 effectPosition)
+    {
         if (IssueGroupMove(destination, true))
-            CombatVFXManager.PlayAttackVFX(destination);
+            CombatVFXManager.PlayAttackVFX(effectPosition);
     }
 
     private bool IssueGroupMove(Vector3 destination, bool attackMove)
@@ -164,9 +174,10 @@ public class UnitCommands : MonoBehaviour
             if (CanIssueDestinationCommand(unit))
                 unit.Stop();
     }
-    private bool TryGetDestination(out Vector3 destination)
+    private bool TryGetDestination(out Vector3 destination, out Vector3 mouseWorldPosition)
     {
         destination = default;
+        mouseWorldPosition = default;
         if (Camera.main == null || Mouse.current == null)
             return false;
 
@@ -174,6 +185,9 @@ public class UnitCommands : MonoBehaviour
         if (!Physics.Raycast(ray, out RaycastHit hit, Mathf.Infinity,
                 groundLayer, QueryTriggerInteraction.Ignore))
             return false;
+
+        // Show command feedback at the click, even when navigation snaps elsewhere.
+        mouseWorldPosition = hit.point;
 
         if (!UnityEngine.AI.NavMesh.SamplePosition(hit.point,
                 out UnityEngine.AI.NavMeshHit navHit, navMeshSampleDistance,

@@ -28,9 +28,10 @@ public abstract class UnitCombat : UnitMovement
 
     public int GetAttackDamage()
     {
-        return Random.Range(
+        int damage = Random.Range(
             attackMin,
             attackMax + 1);
+        return Mathf.Max(0, Mathf.RoundToInt(damage * (Statuses != null ? Statuses.DamageMultiplier : 1f)));
     }
 
 

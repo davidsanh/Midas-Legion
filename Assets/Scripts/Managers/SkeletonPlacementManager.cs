@@ -158,6 +158,7 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     private GameObject currentGhost;
+    private PlacementFootprintCircle placementFootprint;
 
     private Renderer[] ghostRenderers;
 
@@ -502,6 +503,11 @@ public class SkeletonPlacementManager : MonoBehaviour
             currentGhost
                 .GetComponentsInChildren<Renderer>();
 
+        var footprint = new GameObject("Placement Footprint");
+        footprint.transform.SetParent(currentGhost.transform, false);
+        placementFootprint = footprint.AddComponent<PlacementFootprintCircle>();
+        placementFootprint.Initialize(currentGhost);
+
 
         // --------------------------------------------------------
         // RESET VALIDATION
@@ -548,6 +554,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             Destroy(currentGhost);
 
             currentGhost = null;
+            placementFootprint = null;
 
             ghostRenderers = null;
         }
@@ -620,8 +627,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             out RaycastHit hit,
             Mathf.Infinity,
             Physics.DefaultRaycastLayers,
-            QueryTriggerInteraction.Ignore) &&
-            hit.collider.CompareTag(GroundTag))
+            QueryTriggerInteraction.Ignore))
         {
             // ----------------------------------------------------
             // POSITION
@@ -667,6 +673,12 @@ public class SkeletonPlacementManager : MonoBehaviour
         }
         else
         {
+            // Keep following the cursor even where no collider can be hit.
+            // This fallback is only a preview and never permits placement.
+            Plane previewPlane = new Plane(Vector3.up, currentGhost.transform.position);
+            if (previewPlane.Raycast(ray, out float distance))
+                currentGhost.transform.position = ray.GetPoint(distance);
+
             onGround =
                 false;
 
@@ -1005,6 +1017,7 @@ public class SkeletonPlacementManager : MonoBehaviour
 
     private void UpdateGhostMaterial()
     {
+        if (placementFootprint != null) placementFootprint.Refresh();
         if (ghostRenderers == null)
             return;
 

@@ -60,6 +60,7 @@ public sealed class BloodVFXManager : MonoBehaviour
         if (!Application.isPlaying || quitting || damage <= 0 || hit.IsDefensiveAttachmentHit ||
             !(hit.Target is EnemySpearman) || hit.Target.IsPlacementGhost) return;
         EnsureInstance();
+        CombatVFXManager.PlaySpearFleshSound(hit);
         instance.EmitHit(hit);
     }
 

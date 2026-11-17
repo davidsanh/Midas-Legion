@@ -134,6 +134,8 @@ public abstract class UnitBehavior : Selectable
     // ============================================================
 
     public float movementSpeed;
+    public UnitStatusController Statuses { get; private set; }
+    public float EffectiveMovementSpeed => movementSpeed * (Statuses != null ? Statuses.SpeedMultiplier : 1f);
 
 
     // ============================================================
@@ -172,6 +174,9 @@ public abstract class UnitBehavior : Selectable
         if (IsPlacementGhost)
             return;
 
+        Statuses = GetComponent<UnitStatusController>();
+        if (Statuses == null) Statuses = gameObject.AddComponent<UnitStatusController>();
+
         UnitManager.Instance.RegisterUnit(this);
 
         if (HealthBarManager.Instance != null)
@@ -208,6 +213,8 @@ public abstract class UnitBehavior : Selectable
 
 
         currentState = newState;
+
+        if (newState == UnitState.Dead && Statuses != null) Statuses.Clear();
 
         if (newState == UnitState.Dead) UnitFootstepManager.Unregister(this);
         else if (wasDead && isActiveAndEnabled) UnitFootstepManager.Register(this);
@@ -260,6 +267,7 @@ public abstract class UnitBehavior : Selectable
 
     protected virtual void OnDisable()
     {
+        if (Statuses != null) Statuses.Clear();
         UnitFootstepManager.Unregister(this);
         GameStateManager.OnGameStateChanged -=
             HandleGameStateChanged;
@@ -881,6 +889,8 @@ public abstract class UnitBehavior : Selectable
         CombatHit hit,
         int finalDamage)
     {
+        if (finalDamage > 0) CombatVFXManager.PlaySpearBoneSound(hit);
+
         DamageTextManager.Instance?.
             ShowDamage(
                 hit.HitPoint,
@@ -1263,16 +1273,22 @@ public abstract class UnitBehavior : Selectable
             lastDamageImpactDirection);
 
         if (Faction == Faction.Enemy)
+        {
+            CombatVFXManager.PlayEnemyDeathSound(transform.position);
             hasDeathRagdoll = RagdollEnemyManager.ActivateRagdoll(this,
                 hasLastDamageImpact ? (Vector3?)lastDamageImpactPoint : null,
                 lastDamageImpactDirection);
+        }
 
         UnitType type = GetUnitType();
         if (type == UnitType.Boneguard || type == UnitType.Gravebow ||
             type == UnitType.Soulweaver)
+        {
+            CombatVFXManager.PlaySkeletonDeathSound(transform.position);
             SkeletonBoneManager.SpawnBones(this,
                 hasLastDamageImpact ? (Vector3?)lastDamageImpactPoint : null,
                 lastDamageImpactDirection);
+        }
     }
 
 

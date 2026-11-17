@@ -4,7 +4,7 @@ using UnityEngine;
 /// Change BaseVolume, rather than AudioSource.volume, for runtime fades.</summary>
 [RequireComponent(typeof(AudioSource))]
 [DisallowMultipleComponent]
-public class SettingsAudioSource : MonoBehaviour
+public class OptionsAudioSource : MonoBehaviour
 {
     public enum Channel { VFX, Music, Voicelines }
     [SerializeField] private Channel channel = Channel.VFX;
@@ -14,19 +14,19 @@ public class SettingsAudioSource : MonoBehaviour
     private void Awake() { source = GetComponent<AudioSource>(); baseVolume = source.volume; }
     private void OnEnable()
     {
-        GameSettings.Initialize();
-        GameSettings.AudioChanged += Refresh;
+        GameOptions.Initialize();
+        GameOptions.AudioChanged += Refresh;
         Refresh();
     }
     private void OnDisable()
     {
-        GameSettings.AudioChanged -= Refresh;
+        GameOptions.AudioChanged -= Refresh;
         if (source != null) source.volume = baseVolume;
     }
     private void Refresh()
     {
-        if (source == null || GameSettings.Current == null) return;
-        var data = GameSettings.Current;
+        if (source == null || GameOptions.Current == null) return;
+        var data = GameOptions.Current;
         source.volume = baseVolume * (channel == Channel.Music ? data.music :
             channel == Channel.Voicelines ? data.voice : data.vfx);
     }

@@ -114,6 +114,7 @@ public abstract class UnitMovement : UnitBehavior
     protected override void OnEnable()
     {
         base.OnEnable();
+        AlignEnemyToNavMesh();
         previousMovementPosition = transform.position;
         measuredMovementSpeed = 0f;
     }
@@ -164,7 +165,7 @@ public abstract class UnitMovement : UnitBehavior
             agent.radius += crowdSpacingPadding;
 
             agent.speed =
-                movementSpeed;
+                EffectiveMovementSpeed;
 
             agent.angularSpeed =
                 turnRate;
@@ -197,6 +198,29 @@ public abstract class UnitMovement : UnitBehavior
     // ============================================================
     // DESTROY
     // ============================================================
+
+    protected override void Start()
+    {
+        // Scene surfaces have finished enabling by Start, regardless of Awake order.
+        AlignEnemyToNavMesh();
+        base.Start();
+    }
+
+    private void AlignEnemyToNavMesh()
+    {
+        if (Faction != Faction.Enemy || agent == null || IsPlacementGhost || CurrentState == UnitState.Dead)
+            return;
+        var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+        if (!NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2f, filter))
+            return;
+
+        // Preparation keeps enemies stationary with their agents disabled. Align the
+        // transform now instead of deferring the height correction to EnableAgent.
+        if (agent.enabled && agent.isOnNavMesh)
+            agent.Warp(hit.position);
+        else
+            transform.position = hit.position;
+    }
 
     protected override void OnDestroy()
     {
@@ -266,7 +290,10 @@ public abstract class UnitMovement : UnitBehavior
                 if (Faction == Faction.Player && !IsPlacementGhost)
                     AttachToNavMeshDuringPreparation(transform.position, transform.rotation);
                 else
+                {
+                    AlignEnemyToNavMesh();
                     DisableAgent();
+                }
 
                 break;
 
@@ -535,7 +562,10 @@ public abstract class UnitMovement : UnitBehavior
             if (Faction == Faction.Player && !IsPlacementGhost)
                 AttachToNavMeshDuringPreparation(transform.position, transform.rotation);
             else
+            {
+                AlignEnemyToNavMesh();
                 DisableAgent();
+            }
         }
         else
         {
@@ -660,7 +690,7 @@ public abstract class UnitMovement : UnitBehavior
 
 
         agent.speed =
-            movementSpeed;
+            EffectiveMovementSpeed;
 
         agent.angularSpeed =
             turnRate;
@@ -1154,7 +1184,7 @@ public abstract class UnitMovement : UnitBehavior
 
 
         agent.speed =
-            movementSpeed;
+            EffectiveMovementSpeed;
 
         agent.angularSpeed =
             turnRate;

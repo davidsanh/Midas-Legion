@@ -4,8 +4,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>Builds the settings controls inside Game UI's existing SETTINGS panel.</summary>
-public class SettingsMenu : MonoBehaviour
+/// <summary>Builds the settings controls inside Game UI's existing OPTIONS panel.</summary>
+public class OptionsMenu : MonoBehaviour
 {
     private readonly List<GameObject> pages = new List<GameObject>();
     private readonly List<Button> tabs = new List<Button>();
@@ -22,12 +22,12 @@ public class SettingsMenu : MonoBehaviour
 
     private void Awake()
     {
-        GameSettings.Initialize();
+        GameOptions.Initialize();
         // This panel is intentionally built once, and persists with UIManager.
         var blocker = gameObject.AddComponent<Image>();
         blocker.color = new Color(0, 0, 0, .35f);
-        var window = Box("Settings Window", transform, new Vector2(.18f, .12f), new Vector2(.82f, .85f), Dark);
-        Text("SETTINGS", window, new Vector2(.05f, .87f), new Vector2(.8f, .98f), 32);
+        var window = Box("Options Window", transform, new Vector2(.18f, .12f), new Vector2(.82f, .85f), Dark);
+        Text("OPTIONS", window, new Vector2(.05f, .87f), new Vector2(.8f, .98f), 32);
         Button("Close", window, new Vector2(.82f, .9f), new Vector2(.97f, .98f), () => UIManager.Instance.CloseUI());
         string[] names = { "Gameplay", "Video", "Audio" };
         for (int i = 0; i < names.Length; i++)
@@ -37,6 +37,7 @@ public class SettingsMenu : MonoBehaviour
                 new Vector2(.33f + i * .3f, .86f), () => SelectTab(index)));
             pages.Add(Rect(names[i] + " Panel", window, new Vector2(.05f, .12f), new Vector2(.95f, .75f)).gameObject);
         }
+        BuildGameplay(pages[0].transform);
         BuildVideo(pages[1].transform);
         BuildAudio(pages[2].transform);
         Text("Preferences are saved automatically. Apply to change video settings.", window,
@@ -53,7 +54,7 @@ public class SettingsMenu : MonoBehaviour
     private void OnDisable()
     {
         if (pendingDisplay) RevertDisplay();
-        if (GameSettings.Current != null) GameSettings.Save();
+        if (GameOptions.Current != null) GameOptions.Save();
     }
     private void Update()
     {
@@ -70,6 +71,32 @@ public class SettingsMenu : MonoBehaviour
         }
         if (index == 1) RefreshVideo();
     }
+    private void BuildGameplay(Transform parent)
+    {
+        var row = Box("Always show healthbars", parent, new Vector2(0, .8f),
+            new Vector2(1, .95f), Color.clear);
+        var box = Box("Checkbox", row, new Vector2(0, .5f), new Vector2(0, .5f),
+            new Color(.2f, .18f, .15f));
+        box.pivot = new Vector2(0, .5f);
+        box.sizeDelta = new Vector2(32, 32);
+        var checkmark = Text("\u2713", box, Vector2.zero, Vector2.one, 26);
+        checkmark.alignment = TextAlignmentOptions.Center;
+        var label = Text("Always show healthbars", row, Vector2.zero, Vector2.one, 22);
+        label.rectTransform.offsetMin = new Vector2(46, 0);
+        var toggle = row.gameObject.AddComponent<Toggle>();
+        toggle.targetGraphic = box.GetComponent<Image>();
+        toggle.graphic = checkmark;
+        toggle.SetIsOnWithoutNotify(GameOptions.Current.alwaysShowHealthbars);
+        toggle.onValueChanged.AddListener(visible =>
+        {
+            GameOptions.Current.alwaysShowHealthbars = visible;
+            HealthBarManager.Instance?.SetHealthBarsVisible(visible);
+            GameOptions.Save();
+        });
+        Text("Start with healthbars visible. Press Tab during play to show or hide them.",
+            parent, new Vector2(0, .6f), new Vector2(1, .77f), 18);
+    }
+
     private void BuildVideo(Transform parent)
     {
         foreach (var r in Screen.resolutions)
@@ -77,7 +104,7 @@ public class SettingsMenu : MonoBehaviour
             var size = new Vector2Int(r.width, r.height);
             if (!resolutions.Contains(size)) resolutions.Add(size);
         }
-        var current = new Vector2Int(GameSettings.Current.width, GameSettings.Current.height);
+        var current = new Vector2Int(GameOptions.Current.width, GameOptions.Current.height);
         if (!resolutions.Contains(current)) resolutions.Add(current);
         resolutions.Sort((a, b) => a.x == b.x ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
         resolution = Dropdown("Resolution", parent, 0, resolutions.Select(r => r.x + " x " + r.y).ToArray());
@@ -93,7 +120,7 @@ public class SettingsMenu : MonoBehaviour
     }
     private void RefreshVideo()
     {
-        var d = GameSettings.Current;
+        var d = GameOptions.Current;
         resolution.SetValueWithoutNotify(Mathf.Max(0, resolutions.IndexOf(new Vector2Int(d.width, d.height))));
         mode.SetValueWithoutNotify(d.mode); quality.SetValueWithoutNotify(d.quality);
         textures.SetValueWithoutNotify(d.textureLimit); filtering.SetValueWithoutNotify(d.filtering);
@@ -104,37 +131,37 @@ public class SettingsMenu : MonoBehaviour
     private void ApplyVideo()
     {
         if (pendingDisplay) return;
-        var d = GameSettings.Current;
-        oldWidth = Screen.width; oldHeight = Screen.height; oldMode = GameSettings.ModeIndex(Screen.fullScreenMode);
+        var d = GameOptions.Current;
+        oldWidth = Screen.width; oldHeight = Screen.height; oldMode = GameOptions.ModeIndex(Screen.fullScreenMode);
         var size = resolutions[resolution.value];
         d.width = size.x; d.height = size.y; d.mode = mode.value;
         d.quality = quality.value; d.textureLimit = textures.value; d.filtering = filtering.value;
         d.vsync = vsync.value; d.frameRate = frameRates[frameRate.value];
         pendingDisplay = oldWidth != d.width || oldHeight != d.height || oldMode != d.mode;
-        GameSettings.ApplyVideo(pendingDisplay);
+        GameOptions.ApplyVideo(pendingDisplay);
         if (pendingDisplay)
         {
             confirmUntil = Time.unscaledTime + 15;
             confirmation.SetActive(true);
             confirmation.transform.SetAsLastSibling();
         }
-        else GameSettings.Save();
+        else GameOptions.Save();
     }
     private void KeepDisplay()
     {
-        pendingDisplay = false; confirmation.SetActive(false); GameSettings.Save();
+        pendingDisplay = false; confirmation.SetActive(false); GameOptions.Save();
     }
     private void RevertDisplay()
     {
         pendingDisplay = false;
-        var d = GameSettings.Current;
+        var d = GameOptions.Current;
         d.width = oldWidth; d.height = oldHeight; d.mode = oldMode;
-        Screen.SetResolution(oldWidth, oldHeight, GameSettings.DisplayMode(oldMode));
-        confirmation.SetActive(false); RefreshVideo(); GameSettings.Save();
+        Screen.SetResolution(oldWidth, oldHeight, GameOptions.DisplayMode(oldMode));
+        confirmation.SetActive(false); RefreshVideo(); GameOptions.Save();
     }
     private void BuildAudio(Transform parent)
     {
-        var d = GameSettings.Current;
+        var d = GameOptions.Current;
         Volume("Master", parent, 0, d.master, v => d.master = v);
         Volume("VFX", parent, 1, d.vfx, v => d.vfx = v);
         Volume("Music", parent, 2, d.music, v => d.music = v);
@@ -154,12 +181,12 @@ public class SettingsMenu : MonoBehaviour
         var slider = root.gameObject.AddComponent<Slider>();
         slider.targetGraphic = handle.GetComponent<Image>(); slider.handleRect = handle;
         slider.minValue = 0; slider.maxValue = 1; slider.SetValueWithoutNotify(initial);
-        slider.onValueChanged.AddListener(v => { change(v); value.text = Mathf.RoundToInt(v * 100) + "%"; GameSettings.ApplyAudio(); });
+        slider.onValueChanged.AddListener(v => { change(v); value.text = Mathf.RoundToInt(v * 100) + "%"; GameOptions.ApplyAudio(); });
         // Persist when the menu closes, avoiding disk writes while dragging.
     }
-    private void OnApplicationPause(bool paused) { if (paused) GameSettings.Save(); }
-    private void OnApplicationQuit() { GameSettings.Save(); }
-    private void OnDestroy() { if (GameSettings.Current != null) GameSettings.Save(); }
+    private void OnApplicationPause(bool paused) { if (paused) GameOptions.Save(); }
+    private void OnApplicationQuit() { GameOptions.Save(); }
+    private void OnDestroy() { if (GameOptions.Current != null) GameOptions.Save(); }
 
     private TMP_Dropdown Dropdown(string title, Transform parent, int index, string[] options)
     {

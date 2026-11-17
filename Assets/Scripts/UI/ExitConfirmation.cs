@@ -51,7 +51,7 @@ public class ExitConfirmation : MonoBehaviour
             message.text = "Main Menu is unavailable. Add MainMenu to the build scene list.";
             return;
         }
-        GameSettings.Save();
+        GameOptions.Save();
         owner.CloseUI();
         Time.timeScale = 1f;
         if (GameSceneManager.Instance != null) GameSceneManager.Instance.LoadScene("MainMenu");
@@ -60,7 +60,7 @@ public class ExitConfirmation : MonoBehaviour
 
     private void ExitToDesktop()
     {
-        GameSettings.Save();
+        GameOptions.Save();
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else

@@ -101,7 +101,11 @@ public static class PlatformNavigationBaker
                 if (configuredTrees.Add(target)) MarkTree(target);
             }
             else if (category == "Rocks")
-                Configure(filter.gameObject, false, true, NavMesh.GetAreaFromName("Not Walkable"));
+            {
+                // Marking the visible mesh only does not cut the floor beneath raised
+                // or hollow geometry. A solid footprint blocks that floor as well.
+                if (configuredObstacles.Add(filter.gameObject)) MarkSolidObstacle(filter.gameObject, false);
+            }
             else if (category == "Stones")
                 Configure(filter.gameObject, true, true, 0);
             else if (category == "Fences" || category == "Yurts")
@@ -128,6 +132,9 @@ public static class PlatformNavigationBaker
         {
             surface.collectObjects=CollectObjects.MarkedWithModifier;
             surface.ignoreNavMeshAgent=true;
+            // Thin fence sections must survive voxelization.
+            surface.voxelSize = Mathf.Min(surface.voxelSize, 0.1f);
+            surface.overrideVoxelSize = true;
             EditorUtility.SetDirty(surface);
             PrefabUtility.RecordPrefabInstancePropertyModifications(surface);
         }

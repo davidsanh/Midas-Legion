@@ -94,6 +94,24 @@ public class CombatVFXManager : MonoBehaviour
     private const int CommandPoolSize = 15;
     private VFXPool moveVFXPool;
     private VFXPool attackVFXPool;
+
+    [Header("Spear Shield Audio")]
+    [SerializeField] private AudioClip[] spearShieldSounds;
+    [SerializeField] private Vector2 spearShieldPitch = new Vector2(.9f, 1.1f);
+    [Header("Skeleton Death Audio")]
+    [SerializeField] private AudioClip boneDeathSound;
+    [Header("Enemy Death Audio")]
+    [SerializeField] private AudioClip enemyDeathSound;
+    [Header("Spear Flesh Audio")]
+    [SerializeField] private AudioClip spearHitFleshSound;
+    [Header("Spear Bone Audio")]
+    [SerializeField] private AudioClip spearHitBoneSound;
+    [Header("World Audio Distance")]
+    [SerializeField, Min(0.1f)] private float soundMinDistance = 3f;
+    [SerializeField, Min(0.1f)] private float soundMaxDistance = 22f;
+    private readonly AudioSource[] shieldAudioPool = new AudioSource[24];
+    private int nextShieldSound;
+    private int nextShieldVoice;
     [Header("VFX Rules")]
 
     [SerializeField]
@@ -196,6 +214,21 @@ public class CombatVFXManager : MonoBehaviour
 
         Instance = this;
 
+        for (int i = 0; i < shieldAudioPool.Length; i++)
+        {
+            var player = new GameObject("Shield Impact Audio " + i, typeof(AudioSource));
+            player.transform.SetParent(transform, false);
+            var source = player.GetComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = soundMinDistance;
+            source.maxDistance = Mathf.Max(soundMinDistance, soundMaxDistance);
+            source.dopplerLevel = 0f;
+            player.AddComponent<OptionsAudioSource>();
+            shieldAudioPool[i] = source;
+        }
+
 
         PrewarmPools();
         moveVFXPool = CreateCommandPool(moveVFXPrefab);
@@ -214,7 +247,79 @@ public class CombatVFXManager : MonoBehaviour
             return;
 
 
+        Instance.PlayShieldHitSound(hit);
         Instance.PlayHitVFXInternal(hit);
+    }
+
+    private void PlayShieldHitSound(CombatHit hit)
+    {
+        if (hit.TargetType != CombatAttachmentType.Shield ||
+            hit.AttackerType != CombatAttachmentType.Weapon ||
+            !string.Equals(hit.AttackerIdentity, "Spear", System.StringComparison.OrdinalIgnoreCase) ||
+            spearShieldSounds == null || spearShieldSounds.Length == 0) return;
+
+        AudioClip clip = null;
+        for (int i = 0; i < spearShieldSounds.Length; i++)
+        {
+            clip = spearShieldSounds[nextShieldSound];
+            nextShieldSound = (nextShieldSound + 1) % spearShieldSounds.Length;
+            if (clip != null) break;
+        }
+        if (clip == null) return;
+
+        PlayWorldSound(clip, hit.HitPoint, Random.Range(
+            Mathf.Clamp(spearShieldPitch.x, .9f, 1.1f),
+            Mathf.Clamp(spearShieldPitch.y, .9f, 1.1f)));
+    }
+
+    public static void PlaySkeletonDeathSound(Vector3 position)
+    {
+        if (Instance != null && Instance.boneDeathSound != null)
+            Instance.PlayWorldSound(Instance.boneDeathSound, position, 1f);
+    }
+
+    public static void PlayEnemyDeathSound(Vector3 position)
+    {
+        if (Instance != null && Instance.enemyDeathSound != null)
+            Instance.PlayWorldSound(Instance.enemyDeathSound, position, 1f);
+    }
+
+    public static void PlaySpearFleshSound(CombatHit hit)
+    {
+        if (Instance == null || Instance.spearHitFleshSound == null ||
+            hit.IsDefensiveAttachmentHit || !(hit.Target is EnemySpearman) ||
+            hit.AttackerType != CombatAttachmentType.Weapon ||
+            !string.Equals(hit.AttackerIdentity, "Spear", System.StringComparison.OrdinalIgnoreCase)) return;
+        Instance.PlayWorldSound(Instance.spearHitFleshSound, hit.HitPoint, Random.Range(.9f, 1.1f));
+    }
+
+    public static void PlaySpearBoneSound(CombatHit hit)
+    {
+        if (Instance == null || Instance.spearHitBoneSound == null || hit.Target == null ||
+            hit.Target.IsPlacementGhost || hit.IsDefensiveAttachmentHit ||
+            hit.AttackerType != CombatAttachmentType.Weapon ||
+            !string.Equals(hit.AttackerIdentity, "Spear", System.StringComparison.OrdinalIgnoreCase)) return;
+        UnitType type = hit.Target.GetUnitType();
+        if (type != UnitType.Boneguard && type != UnitType.Gravebow && type != UnitType.Soulweaver) return;
+        Instance.PlayWorldSound(Instance.spearHitBoneSound, hit.HitPoint, Random.Range(.9f, 1.1f));
+    }
+
+    private void PlayWorldSound(AudioClip clip, Vector3 position, float pitch)
+    {
+        // Prefer a free voice; recycle the oldest voice when a large battle fills the pool.
+        int voice = nextShieldVoice;
+        for (int i = 0; i < shieldAudioPool.Length; i++)
+        {
+            int candidate = (nextShieldVoice + i) % shieldAudioPool.Length;
+            if (!shieldAudioPool[candidate].isPlaying) { voice = candidate; break; }
+        }
+        nextShieldVoice = (voice + 1) % shieldAudioPool.Length;
+        AudioSource source = shieldAudioPool[voice];
+        source.Stop();
+        source.transform.position = position;
+        source.pitch = pitch;
+        source.clip = clip;
+        source.Play();
     }
 
 

@@ -2,14 +2,15 @@ using System;
 using UnityEngine;
 
 /// <summary>Saved player preferences shared by the persistent UI and scene audio.</summary>
-public static class GameSettings
+public static class GameOptions
 {
     public const string PreferenceKey = "Midas.Settings.v1";
     [Serializable]
     public class Data
     {
         public int width, height, mode, quality, textureLimit, filtering, vsync, frameRate;
-        public float master = 1, vfx = 1, music = 1, voice = 1;
+        public float master = .8f, vfx = .8f, music = .35f, voice = .8f;
+        public bool alwaysShowHealthbars;
     }
     public static Data Current { get; private set; }
     public static event Action AudioChanged;

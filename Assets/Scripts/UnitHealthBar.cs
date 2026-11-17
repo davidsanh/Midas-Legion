@@ -19,12 +19,14 @@ public class UnitHealthBar : MonoBehaviour
     [SerializeField] private Color halfHealthColor = Color.yellow;
     [SerializeField] private Color lowHealthColor = Color.red;
     [SerializeField] private Color emptyHealthColor = Color.black;
+    [SerializeField] private Color enemyHealthColor = Color.red;
 
     [Header("Damage Pop")]
     [SerializeField, Min(1f)] private float healthPopScale = 1.15f;
     [SerializeField, Min(0.01f)] private float healthPopDuration = 0.2f;
 
     private Graphic healthFill;
+    private GameObject voidStatusIcon;
     private float healthPopStartTime;
     private bool healthPopPlaying;
 
@@ -166,6 +168,8 @@ public class UnitHealthBar : MonoBehaviour
         healthBarRect =
             GetComponent<RectTransform>();
 
+        CreateStatusIcon();
+
 
         mainCamera =
             Camera.main;
@@ -245,6 +249,8 @@ public class UnitHealthBar : MonoBehaviour
         if (!visible)
             return;
 
+        UpdateStatusIcon();
+
         Vector3 screenPosition = camera.ViewportToScreenPoint(viewport);
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
             container, screenPosition, uiCamera, out Vector2 localPosition))
@@ -266,6 +272,8 @@ public class UnitHealthBar : MonoBehaviour
     public void Initialize(UnitBehavior targetUnit)
     {
         unit = targetUnit;
+
+        UpdateStatusIcon();
 
 
         if (unit == null)
@@ -335,6 +343,32 @@ public class UnitHealthBar : MonoBehaviour
     // ============================================================
     // SCALE
     // ============================================================
+
+    private void CreateStatusIcon()
+    {
+        // A child of the bar inherits its position, zoom scale and Tab visibility.
+        voidStatusIcon = new GameObject("Void Empowerment", typeof(RectTransform),
+            typeof(CanvasRenderer), typeof(UnitStatusIcon));
+        voidStatusIcon.layer = gameObject.layer;
+        var rect = (RectTransform)voidStatusIcon.transform;
+        rect.SetParent(healthBarRect, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(.5f, 1f);
+        rect.pivot = new Vector2(.5f, 0f);
+        rect.anchoredPosition = new Vector2(0f, 3f);
+        rect.sizeDelta = new Vector2(16f, 16f);
+        var icon = voidStatusIcon.GetComponent<UnitStatusIcon>();
+        icon.color = new Color(.15f, .55f, 1f, 1f);
+        icon.raycastTarget = false;
+        voidStatusIcon.SetActive(false);
+    }
+
+    private void UpdateStatusIcon()
+    {
+        bool active = unit != null && unit.CurrentState != UnitState.Dead &&
+            unit.Statuses != null && unit.Statuses.Has(UnitStatusController.VoidEmpowerment);
+        if (voidStatusIcon != null && voidStatusIcon.activeSelf != active)
+            voidStatusIcon.SetActive(active);
+    }
 
     private void UpdateScale()
     {
@@ -541,8 +575,10 @@ public class UnitHealthBar : MonoBehaviour
             return;
 
         float health = Mathf.Clamp01(displayedValue);
-        // Green at full health, yellow at half, red at 20%, black at zero.
-        Color color = health <= 0.2f
+        // Enemies stay red as health drains; other units use the health gradient.
+        Color color = unit != null && unit.Faction == Faction.Enemy
+            ? enemyHealthColor
+            : health <= 0.2f
             ? Color.Lerp(emptyHealthColor, lowHealthColor, health / 0.2f)
             : health <= 0.5f
                 ? Color.Lerp(lowHealthColor, halfHealthColor, (health - 0.2f) / 0.3f)

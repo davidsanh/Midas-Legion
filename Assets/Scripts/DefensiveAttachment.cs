@@ -85,6 +85,7 @@ public class DefensiveAttachment : MonoBehaviour
     // ============================================================
 
     private Collider hitboxCollider;
+    private bool defenseAvailable;
 
 
     public Collider HitboxCollider =>
@@ -170,6 +171,8 @@ public class DefensiveAttachment : MonoBehaviour
         hitboxCollider =
             newCollider;
 
+        defenseAvailable = newCollider != null;
+
 
         if (hitboxCollider == null)
             return;
@@ -180,7 +183,34 @@ public class DefensiveAttachment : MonoBehaviour
         // ========================================================
 
         hitboxCollider.isTrigger = true;
-        hitboxCollider.enabled = true;
+        RefreshDefenseCollider();
+    }
+
+    private void OnEnable()
+    {
+        if (owner == null) owner = GetComponentInParent<UnitBehavior>();
+        GameStateManager.OnGameStateChanged += HandleGameStateChanged;
+        if (owner != null) owner.OnStateChanged += HandleUnitStateChanged;
+        RefreshDefenseCollider();
+    }
+
+    private void OnDisable()
+    {
+        GameStateManager.OnGameStateChanged -= HandleGameStateChanged;
+        if (owner != null) owner.OnStateChanged -= HandleUnitStateChanged;
+        if (hitboxCollider != null) hitboxCollider.enabled = false;
+    }
+
+    private void HandleGameStateChanged(GameState state) => RefreshDefenseCollider();
+    private void HandleUnitStateChanged(UnitState state) => RefreshDefenseCollider();
+
+    private void RefreshDefenseCollider()
+    {
+        if (hitboxCollider == null) return;
+        if (owner == null) owner = GetComponentInParent<UnitBehavior>();
+        hitboxCollider.enabled = defenseAvailable && isActiveAndEnabled && owner != null &&
+            owner.isActiveAndEnabled && !owner.IsPlacementGhost && owner.CurrentState != UnitState.Dead &&
+            GameStateManager.Instance != null && GameStateManager.Instance.CurrentState == GameState.Battle;
     }
 
 
@@ -190,6 +220,7 @@ public class DefensiveAttachment : MonoBehaviour
 
     public void DisableDefense()
     {
+        defenseAvailable = false;
         if (hitboxCollider != null)
         {
             hitboxCollider.enabled = false;
