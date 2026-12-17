@@ -257,12 +257,12 @@ Shader "Midas/WorldOceanShader"
             #pragma fragment frag
             #pragma target 4.5
 
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
 
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "ChapterSelection.hlsl"
+            #define _SURFACE_TYPE_TRANSPARENT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
 
@@ -322,6 +322,7 @@ Shader "Midas/WorldOceanShader"
 
             float4 _DayNightPositionWS;
             float4 _DayNightDirectionWS;
+            float _ChapterNightMode;
 
 
             struct Attributes
@@ -350,7 +351,9 @@ Shader "Midas/WorldOceanShader"
 
                 float3 bitangentWS : TEXCOORD4;
 
-                float4 shadowCoord : TEXCOORD5;
+                #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
+                    float4 shadowCoord : TEXCOORD5;
+                #endif
             };
 
 
@@ -404,10 +407,9 @@ Shader "Midas/WorldOceanShader"
                     input.tangentOS.w;
 
 
-                output.shadowCoord =
-                    TransformWorldToShadowCoord(
-                        output.positionWS
-                    );
+                #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
+                    output.shadowCoord = GetShadowCoord(positionInputs);
+                #endif
 
 
                 return output;
@@ -812,6 +814,9 @@ Shader "Midas/WorldOceanShader"
                 float3 positionWS
             )
             {
+                if (_ChapterNightMode != 0.0)
+                    return step(0.0, _ChapterNightMode);
+
                 float3 direction =
                     normalize(
                         _DayNightDirectionWS.xyz
@@ -935,10 +940,14 @@ Shader "Midas/WorldOceanShader"
                     );
 
 
-                Light mainLight =
-                    GetMainLight(
-                        input.shadowCoord
-                    );
+                #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
+                    Light mainLight = GetMainLight(input.shadowCoord);
+                #elif defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+                    // Select the cascade at the shaded pixel, where the shadows are sampled.
+                    Light mainLight = GetMainLight(TransformWorldToShadowCoord(input.positionWS));
+                #else
+                    Light mainLight = GetMainLight();
+                #endif
 
 
                 float NdotL =
@@ -998,7 +1007,7 @@ Shader "Midas/WorldOceanShader"
 
 
                 return half4(
-                    finalColor,
+                    ApplyChapterSelection(finalColor, input.positionWS.xz),
                     _OceanTransparency
                 );
             }

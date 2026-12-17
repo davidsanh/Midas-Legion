@@ -297,6 +297,7 @@ Shader "Midas/World Clouds"
 
             float4 _DayNightPositionWS;
             float4 _DayNightDirectionWS;
+            float _ChapterNightMode;
 
 
             Varyings vert(
@@ -337,6 +338,9 @@ Shader "Midas/World Clouds"
                 float3 positionWS
             )
             {
+                if (_ChapterNightMode != 0.0)
+                    return step(0.0, _ChapterNightMode);
+
                 float3 direction =
                     normalize(
                         _DayNightDirectionWS.xyz

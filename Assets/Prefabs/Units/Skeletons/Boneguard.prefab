@@ -5050,14 +5050,14 @@ MonoBehaviour:
   crowdSpacingPadding: 0.2
   chaseRepathInterval: 0.2
   arrivalTolerance: 0.25
-  turnRate: 360
+  turnRate: 720
   attackOuterBuffer: 0
   attackMin: 6
   attackMax: 8
   defense: 20
   attackSpeed: 2.5
   attackRange: 2
-  acquisitionRange: 15
+  acquisitionRange: 5
   attackConeAngle: 15
   attackCooldown: 0
   animator: {fileID: 8616443862019891719}
@@ -10060,7 +10060,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f7d420caf00b4e74c88b3682321312dd, type: 2}
+  - {fileID: 2100000, guid: 6f8a1aafd26d4c6e9c1bae4dbcab6879, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -14968,7 +14968,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f7d420caf00b4e74c88b3682321312dd, type: 2}
+  - {fileID: 2100000, guid: 6f8a1aafd26d4c6e9c1bae4dbcab6879, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -29626,7 +29626,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f7d420caf00b4e74c88b3682321312dd, type: 2}
+  - {fileID: 2100000, guid: 6f8a1aafd26d4c6e9c1bae4dbcab6879, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

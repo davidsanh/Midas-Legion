@@ -100,8 +100,8 @@ Material:
     - _AlphaToMask: 0
     - _ArmMovement: 0
     - _Arm_Noise_Amount: 13.8
-    - _Arm_Noise_Speed: 2
-    - _ArmsSeed: 0.15548791
+    - _Arm_Noise_Speed: 1
+    - _ArmsSeed: 0.21590117
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 1

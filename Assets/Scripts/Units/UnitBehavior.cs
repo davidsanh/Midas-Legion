@@ -1258,6 +1258,8 @@ public abstract class UnitBehavior : Selectable
         HealthBarManager.Instance?.
             UnregisterUnit(this);
 
+        if (Faction == Faction.Enemy && GameStateManager.Instance != null)
+            GameStateManager.Instance.OnEnemyKilled();
 
         if (hasDeathRagdoll)
             enabled = false;

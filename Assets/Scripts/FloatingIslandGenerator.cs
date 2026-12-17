@@ -28,7 +28,7 @@ public class FloatingIslandGenerator : MonoBehaviour
     [Header("Cliff Shape")]
     [Min(0.01f)][SerializeField] private float wallDepth = 25f;
     [Range(2, 64)][SerializeField] private int verticalSubdivisions = 16;
-    [Min(0.1f)][SerializeField] private float rockFaceWidth = 3f;
+    [Min(0.001f)][SerializeField] private float rockFaceWidth = 3f;
     [Range(16, 4096)][SerializeField] private int maxRingVertices = 1024;
     [Range(0f, 0.45f)][SerializeField] private float horizontalIrregularity = 0.3f;
     [Range(0f, 0.45f)][SerializeField] private float verticalIrregularity = 0.25f;
@@ -50,6 +50,12 @@ public class FloatingIslandGenerator : MonoBehaviour
     [Range(0.25f, 8f)][SerializeField] private float spikeSharpness = 2f;
     [Range(0.5f, 5f)][SerializeField] private float spikePullPower = 1.5f;
 
+    [Header("Small Underside Spikes")]
+    [Tooltip("Fraction of downward-facing triangles along the bottom edge that grow small spikes.")]
+    [Range(0f, 1f)][SerializeField] private float smallSpikeChance = 0.18f;
+    [Tooltip("Maximum length of a small spike in local units. Set to zero to disable.")]
+    [Min(0f)][SerializeField] private float smallSpikeDepth = 2.5f;
+
     [Header("Rounded Border")]
     [Min(0f)][SerializeField] private float borderWidth = 3f;
     [Range(0.01f, 0.6f)][SerializeField] private float borderDepth = 0.15f;
@@ -59,6 +65,10 @@ public class FloatingIslandGenerator : MonoBehaviour
     [SerializeField] private int seed = 12345;
     [Min(0f)][SerializeField] private float horizontalNoise = 3f;
     [Min(0f)][SerializeField] private float verticalNoise = 1f;
+    [Min(0f)][SerializeField] private float outwardNoise;
+    [Min(0.001f)][SerializeField] private float outwardNoiseFrequency = 12f;
+    [Tooltip("Smooths outward rock ridges across nearby points. Zero keeps the original noise.")]
+    [Range(0f, 1f)][SerializeField] private float outwardNoiseSmoothing = 0.6f;
     [Min(0.001f)][SerializeField] private float noiseFrequency = 0.08f;
     [Range(0f, 1f)][SerializeField] private float detailStrength = 0.15f;
     [SerializeField]
@@ -76,8 +86,38 @@ public class FloatingIslandGenerator : MonoBehaviour
     [SerializeField] private bool flatShading = true;
     [Min(0.01f)][SerializeField] private float textureSize = 10f;
     [SerializeField] private bool addMeshCollider;
+    [SerializeField] private bool generateOnPlay;
     [SerializeField, HideInInspector] private GameObject previewObject;
     [SerializeField, HideInInspector] private Mesh previewMesh;
+    private Mesh runtimeMesh;
+
+    private void Awake()
+    {
+        if (!generateOnPlay || (previewObject != null && previewMesh != null) || !Validate())
+            return;
+
+        runtimeMesh = BuildMesh();
+        if (runtimeMesh != null)
+            CreateCliffs("Floating Island Cliffs", runtimeMesh);
+    }
+
+    private void OnDestroy()
+    {
+        if (runtimeMesh != null)
+            Destroy(runtimeMesh);
+    }
+
+    private GameObject CreateCliffs(string objectName, Mesh mesh)
+    {
+        var cliffs = new GameObject(objectName);
+        cliffs.layer = gameObject.layer;
+        cliffs.transform.SetParent(transform, false);
+        cliffs.AddComponent<MeshFilter>().sharedMesh = mesh;
+        cliffs.AddComponent<MeshRenderer>().sharedMaterial = wallMaterial;
+        if (addMeshCollider)
+            cliffs.AddComponent<MeshCollider>().sharedMesh = mesh;
+        return cliffs;
+    }
 
     private struct Sample { public int id; public Vector2 uv; public float value; public Sample(int i, Vector2 u, float v) { id = i; uv = u; value = v; } }
     private struct Edge { public int a, b, count; public Edge(int x, int y) { a = x; b = y; count = 1; } }
@@ -157,7 +197,7 @@ public class FloatingIslandGenerator : MonoBehaviour
     }
     private List<Center> FindCenters(List<Outline> outlines)
     {
-        var points = new List<Vector2>(); foreach (var o in outlines) { int n = Mathf.Clamp(Mathf.CeilToInt(o.length / Mathf.Max(.1f, rockFaceWidth)), 3, 4096); for (int i = 0; i < n; i++) { o.At(i / (float)n, out Vector3 p, out _); points.Add(new Vector2(p.x, p.z)); } }
+        var points = new List<Vector2>(); foreach (var o in outlines) { int n = Mathf.Clamp(Mathf.CeilToInt(o.length / Mathf.Max(.001f, rockFaceWidth)), 3, 4096); for (int i = 0; i < n; i++) { o.At(i / (float)n, out Vector3 p, out _); points.Add(new Vector2(p.x, p.z)); } }
         var pos = new List<Vector2>(); var result = new List<Center>(); if (points.Count == 0) return result;
         Vector2 avg = Vector2.zero; foreach (var p in points) avg += p; avg /= points.Count; int first = 0; float best = float.PositiveInfinity;
         for (int i = 0; i < points.Count; i++) { float d = (points[i] - avg).sqrMagnitude; if (d < best) { best = d; first = i; } }
@@ -165,7 +205,22 @@ public class FloatingIslandGenerator : MonoBehaviour
         while (pos.Count < target) { int far = -1; float fd = 0; for (int i = 0; i < points.Count; i++) { float near = float.PositiveInfinity; foreach (var c in pos) near = Mathf.Min(near, (points[i] - c).sqrMagnitude); if (near > fd) { fd = near; far = i; } } if (far < 0) break; pos.Add(points[far]); }
         var sums = new Vector2[pos.Count]; var counts = new int[pos.Count];
         for (int it = 0; it < Mathf.Clamp(centerIterations, 1, 40); it++) { Array.Clear(sums, 0, sums.Length); Array.Clear(counts, 0, counts.Length); foreach (var p in points) { int near = 0; float dmin = float.PositiveInfinity; for (int i = 0; i < pos.Count; i++) { float d = (p - pos[i]).sqrMagnitude; if (d < dmin) { dmin = d; near = i; } } sums[near] += p; counts[near]++; } for (int i = 0; i < pos.Count; i++) if (counts[i] > 0) pos[i] = sums[i] / counts[i]; }
-        var rng = new System.Random(unchecked(seed ^ 928371)); foreach (var p in pos) { float variation = (float)rng.NextDouble() * 2 - 1; float spike = Mathf.Max(0, spikeDepth) * (1 + variation * Mathf.Clamp(spikeDepthVariation, 0, .95f)); result.Add(new Center(p + centerOffset, spike)); }
+        var rng = new System.Random(unchecked(seed ^ 928371));
+        var depthRanks = new int[pos.Count];
+        for (int i = 0; i < depthRanks.Length; i++)
+            depthRanks[i] = i;
+        for (int i = depthRanks.Length - 1; i > 0; i--)
+        {
+            int other = rng.Next(i + 1);
+            (depthRanks[i], depthRanks[other]) = (depthRanks[other], depthRanks[i]);
+        }
+
+        for (int i = 0; i < pos.Count; i++)
+        {
+            float variation = pos.Count > 1 ? 2f * depthRanks[i] / (pos.Count - 1) - 1f : 0f;
+            float spike = Mathf.Max(0, spikeDepth) * (1f + variation * Mathf.Clamp(spikeDepthVariation, 0, .95f));
+            result.Add(new Center(pos[i] + centerOffset, spike));
+        }
         return result;
     }
     private Pull GetPull(Vector3 top, List<Center> centers)
@@ -181,6 +236,15 @@ public class FloatingIslandGenerator : MonoBehaviour
         float N(Vector3 q) { float a = Mathf.PerlinNoise(q.x + s, q.y + s + 17.3f), b = Mathf.PerlinNoise(q.y + s + 43.7f, q.z + s + 91.1f), c = Mathf.PerlinNoise(q.z + s + 137.5f, q.x + s + 211.9f); return (a + b + c) / 3 * 2 - 1; }
         float detail = Mathf.Clamp01(detailStrength); return (N(p) + N(p * 3.1f) * detail) / (1 + detail);
     }
+
+    private static float SampleOutwardRidge(Vector3 sample, float phase)
+    {
+        float broad = Mathf.PerlinNoise(sample.x + sample.z * .71f + phase, sample.y + 37.1f);
+        float detail = Mathf.PerlinNoise(sample.z * 2.7f + sample.x + 17.3f, sample.y * 3.4f + phase);
+        float ridge = Mathf.Clamp01(broad * .8f + detail * .4f - .2f);
+        return ridge * ridge;
+    }
+
     private Vector3 Wall(Vector3 top, Vector3 outward, Pull pull, float depth)
     {
         if (depth <= 0) return top; float rim = Mathf.Clamp(borderDepth, .01f, .6f), rp = Mathf.Clamp01(depth / rim); float tp = Mathf.Clamp01((depth - rim) / (1 - rim));
@@ -188,7 +252,29 @@ public class FloatingIslandGenerator : MonoBehaviour
         float flare = Mathf.Sin(rp * Mathf.PI * .5f) * Mathf.Max(0, borderWidth) * (1 - taper); float vp = depth;
         if (depth < rim) { float rounded = Mathf.Pow(rp, Mathf.Clamp(borderRoundness, 1, 4)); float blend = rp * rp * (3 - 2 * rp); vp = rim * Mathf.Lerp(rounded, rp, blend); }
         float start = Mathf.Max(rim, Mathf.Clamp(spikeStart, 0, .95f)); float sp = Mathf.Clamp01((depth - start) / (1 - start)); sp = Mathf.Pow(Mathf.SmoothStep(0, 1, sp), Mathf.Clamp(spikePullPower, .5f, 5f));
-        Vector3 p = new Vector3(Mathf.Lerp(top.x, pull.p.x, inset), Mathf.Lerp(top.y, heightOffset - Mathf.Max(.01f, wallDepth), vp) - pull.spike * sp, Mathf.Lerp(top.z, pull.p.y, inset)); p += outward * flare; if (depth >= 1) return p;
+        Vector3 p = new Vector3(Mathf.Lerp(top.x, pull.p.x, inset), Mathf.Lerp(top.y, heightOffset - Mathf.Max(.01f, wallDepth), vp) - pull.spike * sp, Mathf.Lerp(top.z, pull.p.y, inset));
+        if (outwardNoise > 0f)
+        {
+            Vector3 sample = p * outwardNoiseFrequency;
+            float phase = seed * .0137f;
+            float ridge = SampleOutwardRidge(sample, phase);
+            if (outwardNoiseSmoothing > 0f)
+            {
+                // Average nearby displacements along the cliff face before moving the vertex.
+                Vector3 along = Vector3.Cross(Vector3.up, outward) * .5f;
+                Vector3 up = Vector3.up * .5f;
+                float average = (ridge * 2f
+                    + SampleOutwardRidge(sample + along, phase)
+                    + SampleOutwardRidge(sample - along, phase)
+                    + SampleOutwardRidge(sample + up, phase)
+                    + SampleOutwardRidge(sample - up, phase)) / 6f;
+                ridge = Mathf.Lerp(ridge, average, outwardNoiseSmoothing);
+            }
+            float seamFade = Mathf.SmoothStep(0f, 1f, depth / rim);
+            flare += outwardNoise * ridge * seamFade;
+        }
+        p += outward * flare;
+        if (depth >= 1) return p;
         float strength = noiseProfile != null ? Mathf.Max(0, noiseProfile.Evaluate(depth)) : Mathf.Sin(depth * Mathf.PI); strength *= Mathf.SmoothStep(0, 1, Mathf.Clamp01(depth * 8)); strength *= Mathf.SmoothStep(0, 1, Mathf.Clamp01((1 - depth) * 8)); strength *= Mathf.Lerp(.2f, 1, Mathf.SmoothStep(0, 1, rp)); Vector3 r = p;
         p.x += Noise(r, 0) * Mathf.Max(0, horizontalNoise) * strength; p.y += Noise(r, 317.3f) * Mathf.Max(0, verticalNoise) * strength; p.z += Noise(r, 673.9f) * Mathf.Max(0, horizontalNoise) * strength; return p;
     }
@@ -206,7 +292,7 @@ public class FloatingIslandGenerator : MonoBehaviour
         {
             var upper = new Ring(); for (int i = 0; i < outline.points.Count; i++) { Vector3 p = outline.points[i]; upper.t.Add(outline.distance[i] / outline.length); upper.ids.Add(Add(p, new Vector2((p.x + p.z) / uvScale, p.y / uvScale), 0)); }
             float[] rowDepth = new float[rows + 1]; rowDepth[rows] = 1; for (int r = 1; r < rows; r++) rowDepth[r] = (r + Signed() * Mathf.Clamp(verticalIrregularity, 0, .45f)) / rows;
-            int baseCount = Mathf.Max(3, Mathf.CeilToInt(outline.length / Mathf.Max(.1f, rockFaceWidth)));
+            int baseCount = Mathf.Max(3, Mathf.CeilToInt(outline.length / Mathf.Max(.001f, rockFaceWidth)));
             for (int row = 1; row <= rows; row++)
             {
                 float variation = 1 + Signed() * Mathf.Clamp(ringCountVariation, 0, .4f); int count = Mathf.Clamp(Mathf.RoundToInt(baseCount * variation), 3, Mathf.Clamp(maxRingVertices, 16, 4096)); var lower = new Ring();
@@ -245,6 +331,47 @@ public class FloatingIslandGenerator : MonoBehaviour
             }
         }
         if (tris.Count == 0) { Debug.LogError("No wall triangles generated.", this); return null; }
+        if (generateSpikes && smallSpikeChance > 0f && smallSpikeDepth > 0f)
+        {
+            var spikeRng = new System.Random(seed ^ 735391);
+            int originalIndexCount = tris.Count;
+            for (int i = 0; i < originalIndexCount; i += 3)
+            {
+                int a = tris[i], b = tris[i + 1], c = tris[i + 2];
+                if (depths[a] < 1f && depths[b] < 1f && depths[c] < 1f)
+                    continue;
+
+                Vector3 pa = verts[a], pb = verts[b], pc = verts[c];
+                Vector3 normal = Vector3.Cross(pb - pa, pc - pa).normalized;
+                if (normal.y > -0.25f || spikeRng.NextDouble() >= smallSpikeChance)
+                    continue;
+
+                float shortestEdge = Mathf.Min((pb - pa).magnitude, (pc - pb).magnitude, (pa - pc).magnitude);
+                float length = Mathf.Min(smallSpikeDepth, shortestEdge * 1.5f);
+                length *= Mathf.Lerp(0.55f, 1f, (float)spikeRng.NextDouble());
+
+                // Inset the base so the spike blends into the face without opening the cliff mesh.
+                Vector3 center = (pa + pb + pc) / 3f;
+                Vector2 centerUV = (uvs[a] + uvs[b] + uvs[c]) / 3f;
+                const float inset = 0.35f;
+                int ia = Add(Vector3.Lerp(pa, center, inset), Vector2.Lerp(uvs[a], centerUV, inset), 1f);
+                int ib = Add(Vector3.Lerp(pb, center, inset), Vector2.Lerp(uvs[b], centerUV, inset), 1f);
+                int ic = Add(Vector3.Lerp(pc, center, inset), Vector2.Lerp(uvs[c], centerUV, inset), 1f);
+                int tip = Add(center + Vector3.down * length, centerUV + Vector2.down * (length / uvScale), 1f);
+
+                tris[i] = ia;
+                tris[i + 1] = ib;
+                tris[i + 2] = tip;
+                Tri(ib, ic, tip);
+                Tri(ic, ia, tip);
+                Tri(a, b, ib);
+                Tri(a, ib, ia);
+                Tri(b, c, ic);
+                Tri(b, ic, ib);
+                Tri(c, a, ia);
+                Tri(c, ia, ic);
+            }
+        }
         if (flatShading) { var fv = new List<Vector3>(tris.Count); var fu = new List<Vector2>(tris.Count); var ft = new List<int>(tris.Count); for (int i = 0; i < tris.Count; i++) { fv.Add(verts[tris[i]]); fu.Add(uvs[tris[i]]); ft.Add(i); } verts = fv; uvs = fu; tris = ft; }
         var mesh = new Mesh { name = "Floating Island Cliffs", indexFormat = verts.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 }; mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0); mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds(); return mesh;
     }
@@ -253,7 +380,18 @@ public class FloatingIslandGenerator : MonoBehaviour
     public void GeneratePreview()
     {
 #if UNITY_EDITOR
-        if (Application.isPlaying || !Validate()) return; Mesh built = BuildMesh(); if (built == null) return; ClearPreview(); previewMesh = built; previewObject = new GameObject("Floating Island Cliffs Preview"); previewObject.transform.SetParent(transform, false); previewObject.AddComponent<MeshFilter>().sharedMesh = previewMesh; previewObject.AddComponent<MeshRenderer>().sharedMaterial = wallMaterial; if (addMeshCollider) previewObject.AddComponent<MeshCollider>().sharedMesh = previewMesh; EditorUtility.SetDirty(this); SceneView.RepaintAll();
+        if (Application.isPlaying || !Validate())
+            return;
+
+        Mesh built = BuildMesh();
+        if (built == null)
+            return;
+
+        ClearPreview();
+        previewMesh = built;
+        previewObject = CreateCliffs("Floating Island Cliffs Preview", previewMesh);
+        EditorUtility.SetDirty(this);
+        SceneView.RepaintAll();
 #endif
     }
     [ContextMenu("Clear Preview")]

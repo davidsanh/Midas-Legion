@@ -124,7 +124,8 @@ Material:
     - _CoastLandBlend: 0.715
     - _Cull: 2
     - _Cutoff: 0.5
-    - _DayNightTransition: 1.5
+    - _DawnGlowStrength: 0.247
+    - _DayNightTransition: 1.97
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
@@ -133,6 +134,10 @@ Material:
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
+    - _GoldRelief: 1.5
+    - _GoldShimmer: 0.22
+    - _GoldShimmerScale: 6
+    - _GoldShimmerSpeed: 0.14
     - _LightingStrength: 1
     - _Metallic: 0
     - _MountainBlend: 0.001
@@ -155,9 +160,9 @@ Material:
     - _Surface: 0
     - _TerrainHeightMax: 1
     - _TerrainHeightMin: 0
-    - _TerrainTextureBlur: 0
-    - _TerrainTextureBrightness: 1.12
-    - _TerrainTextureContrast: 1.15
+    - _TerrainTextureBlur: 0.05
+    - _TerrainTextureBrightness: 1.2
+    - _TerrainTextureContrast: 1.25
     - _TerrainTextureSaturation: 1.4
     - _TerrainTextureStrength: 1
     - _WorkflowMode: 1
@@ -167,6 +172,7 @@ Material:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _CoastColor: {r: 0.43710685, g: 0.76263547, b: 1, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _DawnGlowColor: {r: 1, g: 0.4043972, b: 0, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _MoonPositionWS: {r: 0, g: 0, b: 0, a: 0}
     - _MountainColor: {r: 1, g: 0.876655, b: 0.54402506, a: 1}

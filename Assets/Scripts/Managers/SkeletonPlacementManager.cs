@@ -31,7 +31,7 @@ public class SkeletonPlacementManager : MonoBehaviour
     private bool canPlace = true;
     private bool hasEnoughBones = true;
     private bool validPosition = true;
-    private bool onGround = true;
+    private TerrainCollider placementTerrain;
 
     // Whether the current aiming ray hits tagged ground.
     private bool validAimTarget = false;
@@ -45,7 +45,7 @@ public class SkeletonPlacementManager : MonoBehaviour
     // PLACEMENT
     // ============================================================
 
-    private const string GroundTag = "Ground";
+    private int groundMask;
 
     [Header("Placement")]
 
@@ -59,35 +59,6 @@ public class SkeletonPlacementManager : MonoBehaviour
     [SerializeField, Min(0f)] private float rotationHoldDelay = 0.2f;
     private bool placementPressPending;
     private float placementPressTime;
-
-
-    // ============================================================
-    // PATH VISUALIZATION
-    // ============================================================
-
-    [Header("Path Visualization")]
-
-    [SerializeField]
-    private PlacementPathVisualizer pathVisualizer;
-
-
-    // ============================================================
-    // ROTATION TARGET PARTICLE
-    // ============================================================
-
-    [Header("Rotation Target Particle")]
-
-    [Tooltip("Particle effect shown at the mouse destination while aiming.")]
-    [SerializeField]
-    private ParticleSystem rotationTargetParticle;
-
-    [Tooltip("Color used when the current placement/path is valid.")]
-    [SerializeField]
-    private Color validTargetColor = Color.green;
-
-    [Tooltip("Color used when the current placement/path is invalid.")]
-    [SerializeField]
-    private Color invalidTargetColor = Color.red;
 
 
     // ============================================================
@@ -158,9 +129,9 @@ public class SkeletonPlacementManager : MonoBehaviour
     // ============================================================
 
     private GameObject currentGhost;
-    private PlacementFootprintCircle placementFootprint;
 
     private Renderer[] ghostRenderers;
+    private MeshRenderer facingArrowRenderer;
 
     private Vector3 lockedGhostPosition;
 
@@ -179,6 +150,7 @@ public class SkeletonPlacementManager : MonoBehaviour
         Shader.PropertyToID("_GoldColor");
 
     private MaterialPropertyBlock ghostPropertyBlock;
+    private static readonly int BaseColorProperty = Shader.PropertyToID("_BaseColor");
 
 
     // ============================================================
@@ -210,18 +182,12 @@ public class SkeletonPlacementManager : MonoBehaviour
                 .GetComponent<PlayerCamera>();
 
 
+        groundMask = LayerMask.GetMask("Ground");
         Instance = this;
 
 
         input =
             new GameInput();
-
-
-        // --------------------------------------------------------
-        // Make sure the target particle starts hidden.
-        // --------------------------------------------------------
-
-        HideRotationTarget();
 
 
         OnBonesChanged?.Invoke(bones);
@@ -250,9 +216,6 @@ public class SkeletonPlacementManager : MonoBehaviour
             OnGameStateChanged;
 
         input.RTS.Disable();
-
-
-        HideRotationTarget();
     }
 
 
@@ -349,9 +312,6 @@ public class SkeletonPlacementManager : MonoBehaviour
             0f;
 
 
-        HideRotationTarget();
-
-
         SelectionManager.Instance
             .DisableSelection();
 
@@ -383,16 +343,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             false;
 
 
-        HideRotationTarget();
-
-
         DestroyGhost();
-
-
-        if (pathVisualizer != null)
-        {
-            pathVisualizer.HidePath();
-        }
 
 
         SelectionManager.Instance
@@ -422,15 +373,6 @@ public class SkeletonPlacementManager : MonoBehaviour
 
         validAimTarget =
             false;
-
-
-        HideRotationTarget();
-
-
-        if (pathVisualizer != null)
-        {
-            pathVisualizer.HidePath();
-        }
 
 
         GameObject prefab =
@@ -503,11 +445,6 @@ public class SkeletonPlacementManager : MonoBehaviour
             currentGhost
                 .GetComponentsInChildren<Renderer>();
 
-        var footprint = new GameObject("Placement Footprint");
-        footprint.transform.SetParent(currentGhost.transform, false);
-        placementFootprint = footprint.AddComponent<PlacementFootprintCircle>();
-        placementFootprint.Initialize(currentGhost);
-
 
         // --------------------------------------------------------
         // RESET VALIDATION
@@ -526,8 +463,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             false;
 
 
-        onGround =
-            false;
+        placementTerrain = null;
 
 
         // --------------------------------------------------------
@@ -538,6 +474,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             ? lastPlacedRotation
             : Quaternion.Euler(ghostRotationOffset);
 
+        facingArrowRenderer = PlacementFacingArrow.Attach(currentGhost.transform, ghostRenderers);
 
         // --------------------------------------------------------
         // GHOST MATERIAL
@@ -554,9 +491,9 @@ public class SkeletonPlacementManager : MonoBehaviour
             Destroy(currentGhost);
 
             currentGhost = null;
-            placementFootprint = null;
 
             ghostRenderers = null;
+            facingArrowRenderer = null;
         }
     }
 
@@ -569,23 +506,6 @@ public class SkeletonPlacementManager : MonoBehaviour
     {
         if (currentGhost == null)
             return;
-
-
-        // --------------------------------------------------------
-        // PATH HIDDEN WHILE POSITIONING
-        // --------------------------------------------------------
-
-        if (pathVisualizer != null)
-        {
-            pathVisualizer.HidePath();
-        }
-
-
-        // --------------------------------------------------------
-        // TARGET PARTICLE HIDDEN WHILE POSITIONING
-        // --------------------------------------------------------
-
-        HideRotationTarget();
 
 
         validAimTarget =
@@ -626,7 +546,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             ray,
             out RaycastHit hit,
             Mathf.Infinity,
-            Physics.DefaultRaycastLayers,
+            groundMask,
             QueryTriggerInteraction.Ignore))
         {
             // ----------------------------------------------------
@@ -661,8 +581,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             // This is the actual skeleton placement position.
             // ----------------------------------------------------
 
-            onGround =
-                hit.collider.CompareTag(GroundTag);
+            placementTerrain = hit.collider as TerrainCollider;
 
 
             // ----------------------------------------------------
@@ -679,8 +598,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             if (previewPlane.Raycast(ray, out float distance))
                 currentGhost.transform.position = ray.GetPoint(distance);
 
-            onGround =
-                false;
+            placementTerrain = null;
 
             validAimTarget =
                 false;
@@ -730,7 +648,7 @@ public class SkeletonPlacementManager : MonoBehaviour
             ray,
             out RaycastHit hit,
             Mathf.Infinity,
-            LayerMask.GetMask("Ground"),
+            groundMask,
             QueryTriggerInteraction.Ignore))
         {
             // ====================================================
@@ -765,46 +683,6 @@ public class SkeletonPlacementManager : MonoBehaviour
             }
 
 
-            // ====================================================
-            // ROTATION TARGET PARTICLE
-            // ====================================================
-
-            UpdateRotationTarget(
-                hit.point
-            );
-
-
-            // ====================================================
-            // PATH
-            // ====================================================
-
-            bool newPathValid =
-                false;
-
-
-            if (pathVisualizer != null)
-            {
-                // ------------------------------------------------
-                // UpdatePath only replaces the previous path when
-                // a complete valid NavMesh path is generated.
-                // ------------------------------------------------
-
-                newPathValid =
-                    pathVisualizer.UpdatePath(
-                        lockedGhostPosition,
-                        hit.point
-                    );
-
-
-                pathVisualizer.ShowPath();
-
-
-                pathVisualizer.SetPlacementValidity(
-                    newPathValid
-                );
-            }
-
-
             validAimTarget = true;
 
 
@@ -821,23 +699,11 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
             UpdateGhostMaterial();
-
-
-            // ----------------------------------------------------
-            // Update target color AFTER all validation is known.
-            // ----------------------------------------------------
-
-            UpdateRotationTargetColor(
-                canPlace
-            );
         }
         else
         {
             // ----------------------------------------------------
             // No ground under mouse.
-            //
-            // Keep old path visible but mark current destination
-            // invalid.
             // ----------------------------------------------------
 
             validAimTarget =
@@ -848,109 +714,8 @@ public class SkeletonPlacementManager : MonoBehaviour
                 false;
 
 
-            if (pathVisualizer != null)
-            {
-                pathVisualizer.ShowPath();
-
-                pathVisualizer.SetPlacementValidity(
-                    false
-                );
-            }
-
-
             UpdateGhostMaterial();
-
-
-            // ----------------------------------------------------
-            // No valid destination.
-            // ----------------------------------------------------
-
-            HideRotationTarget();
         }
-    }
-
-
-    // ============================================================
-    // ROTATION TARGET PARTICLE
-    // ============================================================
-
-    private void UpdateRotationTarget(
-        Vector3 position)
-    {
-        if (rotationTargetParticle == null)
-            return;
-
-
-        // --------------------------------------------------------
-        // Put particle directly at the ground hit position.
-        //
-        // This is independent of the path mesh and playable
-        // vertex colors.
-        // --------------------------------------------------------
-
-        rotationTargetParticle.transform.position =
-            position;
-
-
-        if (!rotationTargetParticle.gameObject.activeSelf)
-        {
-            rotationTargetParticle.gameObject.SetActive(
-                true
-            );
-        }
-
-
-        // --------------------------------------------------------
-        // Make sure the effect is actually playing.
-        // --------------------------------------------------------
-
-        if (!rotationTargetParticle.isPlaying)
-        {
-            rotationTargetParticle.Play();
-        }
-    }
-
-
-    private void UpdateRotationTargetColor(
-        bool valid)
-    {
-        if (rotationTargetParticle == null)
-            return;
-
-
-        Color color =
-            valid
-            ? validTargetColor
-            : invalidTargetColor;
-
-
-        ParticleSystem.MainModule main =
-            rotationTargetParticle.main;
-
-
-        main.startColor =
-            color;
-    }
-
-
-    private void HideRotationTarget()
-    {
-        if (rotationTargetParticle == null)
-            return;
-
-
-        if (rotationTargetParticle.isPlaying)
-        {
-            rotationTargetParticle.Stop(
-                true,
-                ParticleSystemStopBehavior.StopEmittingAndClear
-            );
-        }
-
-
-        rotationTargetParticle.gameObject.SetActive(
-            false
-        );
     }
 
 
@@ -980,9 +745,7 @@ public class SkeletonPlacementManager : MonoBehaviour
         // placement position.
         // --------------------------------------------------------
 
-        validPosition = onGround &&
-            SkeletonPlacementValidation.TryGetPosition(currentGhost,
-                currentGhost.transform.position, out _);
+        validPosition = TryGetTerrainPlacement(currentGhost.transform.position, out _);
 
 
         // --------------------------------------------------------
@@ -1017,7 +780,6 @@ public class SkeletonPlacementManager : MonoBehaviour
 
     private void UpdateGhostMaterial()
     {
-        if (placementFootprint != null) placementFootprint.Refresh();
         if (ghostRenderers == null)
             return;
 
@@ -1035,11 +797,12 @@ public class SkeletonPlacementManager : MonoBehaviour
             : invalidPlacementColor;
 
 
-        // --------------------------------------------------------
-        // ONLY changes the skeleton custom shader.
-        //
-        // The path uses its own URP Unlit _BaseColor.
-        // --------------------------------------------------------
+        if (facingArrowRenderer != null)
+        {
+            facingArrowRenderer.GetPropertyBlock(ghostPropertyBlock);
+            ghostPropertyBlock.SetColor(BaseColorProperty, color);
+            facingArrowRenderer.SetPropertyBlock(ghostPropertyBlock);
+        }
 
         foreach (Renderer renderer in ghostRenderers)
         {
@@ -1157,14 +920,28 @@ public class SkeletonPlacementManager : MonoBehaviour
         if (CurrentPhase == PlacementPhase.Aiming)
             CurrentPhase = PlacementPhase.Positioning;
         validAimTarget = false;
-        HideRotationTarget();
-        if (pathVisualizer != null)
-            pathVisualizer.HidePath();
     }
 
     // ============================================================
     // FINALIZE SKELETON
     // ============================================================
+
+    private bool TryGetTerrainPlacement(Vector3 desiredPosition, out Vector3 placementPosition)
+    {
+        placementPosition = desiredPosition;
+        if (placementTerrain == null ||
+            !SkeletonPlacementValidation.TryGetPosition(currentGhost, desiredPosition, out placementPosition))
+        {
+            return false;
+        }
+
+        // A nearby NavMesh point can be on another surface. Check support at the snapped point.
+        const float terrainHeightTolerance = 0.15f;
+        Vector3 probeStart = placementPosition + Vector3.up * terrainHeightTolerance;
+        return Physics.Raycast(probeStart, Vector3.down, out RaycastHit support,
+                   terrainHeightTolerance * 2f, groundMask, QueryTriggerInteraction.Ignore) &&
+               support.collider == placementTerrain;
+    }
 
     private void FinalizeSkeletonPlacement()
     {
@@ -1173,8 +950,7 @@ public class SkeletonPlacementManager : MonoBehaviour
 
 
         // Recheck the final NavMesh position before spending resources.
-        if (!SkeletonPlacementValidation.TryGetPosition(currentGhost,
-                lockedGhostPosition, out Vector3 placementPosition))
+        if (!TryGetTerrainPlacement(lockedGhostPosition, out Vector3 placementPosition))
         {
             validPosition = false;
             ShowPlacementError();
@@ -1263,25 +1039,8 @@ public class SkeletonPlacementManager : MonoBehaviour
         );
 
 
-        // --------------------------------------------------------
-        // REMOVE COMPLETED PATH
-        // --------------------------------------------------------
-
         validAimTarget =
             false;
-
-
-        if (pathVisualizer != null)
-        {
-            pathVisualizer.HidePath();
-        }
-
-
-        // --------------------------------------------------------
-        // REMOVE TARGET PARTICLE
-        // --------------------------------------------------------
-
-        HideRotationTarget();
 
 
         // --------------------------------------------------------

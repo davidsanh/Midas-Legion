@@ -12,6 +12,18 @@ public class SkeletonSeaFXMain : MonoBehaviour
     [Header("References")]
     [SerializeField]
     private SkinnedMeshRenderer goldSeaMesh;
+    [Header("Terrain Border")]
+    [SerializeField] private Terrain spawnTerrain;
+    [SerializeField] private WorldMinimap spawnBounds;
+    [SerializeField, Min(.6f)] private float borderHalfWidth = 8f;
+    [SerializeField] private Vector2 terrainHeightRange = new Vector2(-3f, -1f);
+    [SerializeField, Min(1)] private int terrainSkeletonCount = 24;
+    [SerializeField] private float terrainWorldHeight = -.75f;
+    [SerializeField, Min(0f)] private float terrainDriftSpeed = .22f;
+
+    private Transform SurfaceTransform => goldSeaMesh != null ? goldSeaMesh.transform : spawnTerrain.transform;
+    private Bounds sampledBounds;
+    private float nextBorderRebuildTime;
 
     [Serializable]
     private class SkeletonMeshVariant
@@ -122,17 +134,6 @@ public class SkeletonSeaFXMain : MonoBehaviour
     private float minimumSpawnDistance = 0.6f;
     private int spawnPositionAttempts = 20;
 
-    [Header("Intro")]
-
-    [SerializeField]
-    private float introDuration = 5f;
-
-    [SerializeField]
-    private int introSkeletonCount = 150;
-
-    [SerializeField]
-    private int gameplaySkeletonCount = 30;
-
     private Vector3 rotationOffset = new Vector3(-90, 180, 0);
 
 
@@ -140,17 +141,9 @@ public class SkeletonSeaFXMain : MonoBehaviour
     // SPAWN POINTS
     // =================================================
 
-    [Header("Spawning")]
-    [Tooltip("Maximum surface angle from world up that skeletons are allowed to spawn on.")]
-    [SerializeField]
-    private float maxSpawnSlopeAngle = 35f;
-    [SerializeField]
-    private Transform introSpawnPoint;
-
-    [SerializeField]
-    private Transform gameplaySpawnPoint;
-
-
+    [Header("Skinned Surface Spawning")]
+    [SerializeField] private Transform skinnedSpawnPoint;
+    [SerializeField, Min(1)] private int skinnedSkeletonCount = 30;
     private float reachRotationRandomness = 1f;
 
 
@@ -163,7 +156,6 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
     private float randomZRotationRange = 360;
 
-    private float introTimer;
 
 
     private float meshBakeRate = 30f;
@@ -171,6 +163,11 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
     private Matrix4x4[] instanceMatrices;
     private Matrix4x4[] planeInstanceMatrices;
+    private float[] planeSeeds;
+    private MaterialPropertyBlock planeProperties;
+    private MaterialPropertyBlock terrainProperties;
+    private float[] terrainOpacities;
+    private static readonly int InstanceOpacityID = Shader.PropertyToID("_InstanceOpacity");
 
 
     // =================================================
@@ -183,11 +180,8 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
     private bool creatingSkeletons;
 
-    private bool introActive = true;
 
-    private int currentSpawnPointIndex = 0;
 
-    private int currentTargetSkeletonCount;
 
     private static readonly int ArmsSeedID =
     Shader.PropertyToID("_ArmsSeed");
@@ -214,7 +208,6 @@ public class SkeletonSeaFXMain : MonoBehaviour
     private class SkeletonInstance
     {
         public int vertexIndex;
-        public int spawnPointIndex;
 
         public int meshVariantIndex;
 
@@ -235,13 +228,13 @@ public class SkeletonSeaFXMain : MonoBehaviour
         public Vector3 topPosition;
 
         public float animationTime;
+        public float opacity;
 
         public float randomSeed;
 
         public float animationDuration;
         public float randomZRotation;
 
-        public bool active;
     }
 
 
@@ -249,22 +242,8 @@ public class SkeletonSeaFXMain : MonoBehaviour
     // SPAWN POINT DATA
     // =================================================
 
-    private class SpawnPointData
-    {
-        public Transform transform;
-
-        public float radius;
-
-        public List<int> validVertexIndices =
-            new List<int>();
-    }
-
-
     private SkeletonInstance[] skeletons;
-
-    private SpawnPointData[] spawnPointData;
-
-
+    private readonly List<int> spawnVertexIndices = new();
     // =================================================
     // INITIALIZATION
     // =================================================
@@ -330,7 +309,8 @@ public class SkeletonSeaFXMain : MonoBehaviour
                 skeletonMeshVariants[i];
 
             if (variant == null ||
-                variant.material == null)
+                variant.material == null ||
+                !variant.material.HasProperty(ArmsSeedID))
             {
                 continue;
             }
@@ -342,74 +322,45 @@ public class SkeletonSeaFXMain : MonoBehaviour
         }
 
 
-        if (introSpawnPoint == null)
+        if (goldSeaMesh != null && skinnedSpawnPoint == null)
         {
-            Debug.LogError(
-            $"{name}: No Intro Spawn Point assigned."
-            );
-
+            Debug.LogError($"{name}: Assign a spawn point for the skinned surface.", this);
             enabled = false;
             return;
-
-
         }
-
-        if (gameplaySpawnPoint == null)
+        if (goldSeaMesh != null && goldSeaMesh.sharedMesh != null)
         {
-            Debug.LogError(
-            $"{name}: No Gameplay Spawn Point assigned."
-            );
-
+            bakedMesh = new Mesh { name = "MidasGoldFX_BakedMesh" };
+            goldSeaMesh.BakeMesh(bakedMesh);
+            bakedMesh.GetVertices(bakedVertices);
+            bakedMesh.GetNormals(bakedNormals);
+            if (blendShapeIndex >= 0 && blendShapeIndex < goldSeaMesh.sharedMesh.blendShapeCount)
+                lastBlendShapeWeight = goldSeaMesh.GetBlendShapeWeight(blendShapeIndex);
+        }
+        else if (goldSeaMesh == null && spawnTerrain != null && spawnTerrain.terrainData != null && spawnBounds != null)
+        {
+            RebuildTerrainBorder(spawnBounds.CaptureBounds);
+        }
+        else
+        {
+            Debug.LogError($"{name}: Assign a skinned sea mesh, or a terrain and minimap bounds.", this);
             enabled = false;
             return;
-
-
         }
 
-        // -------------------------------------------------
-        // CREATE BAKE MESH
-        // -------------------------------------------------
-
-        bakedMesh =
-            new Mesh();
-
-        bakedMesh.name =
-            "MidasGoldFX_BakedMesh";
-
-
-        // -------------------------------------------------
-        // INITIAL BAKE
-        // -------------------------------------------------
-
-        goldSeaMesh.BakeMesh(
-            bakedMesh
-        );
-
-        bakedMesh.GetVertices(
-            bakedVertices
-        );
-
-        bakedMesh.GetNormals(
-            bakedNormals
-        );
-
-
-        lastBlendShapeWeight =
-            goldSeaMesh.GetBlendShapeWeight(
-                blendShapeIndex
-            );
-
+        if (goldSeaMesh != null && bakedVertices.Count == 0)
+        {
+            Debug.LogWarning($"{name}: The spawn areas did not intersect the surface.", this);
+            enabled = false;
+            return;
+        }
 
         // -------------------------------------------------
         // BUILD SPAWN POINT VERTEX POOLS
         // -------------------------------------------------
 
-        BuildSpawnPointPools();
-
-        currentTargetSkeletonCount =
-            Mathf.Max(1, introSkeletonCount);
-
-        currentSpawnPointIndex = 0;
+        if (goldSeaMesh != null)
+            BuildSkinnedSpawnPool();
 
         // -------------------------------------------------
         // CREATE SKELETON ARRAY
@@ -437,6 +388,13 @@ public class SkeletonSeaFXMain : MonoBehaviour
         // BEGIN ASYNC CREATION
         // -------------------------------------------------
 
+        planeSeeds = new float[skeletons.Length];
+        planeProperties = new MaterialPropertyBlock();
+        if (goldSeaMesh == null)
+        {
+            terrainProperties = new MaterialPropertyBlock();
+            terrainOpacities = new float[skeletons.Length];
+        }
         skeletonCreationIndex = 0;
         creatingSkeletons = true;
     }
@@ -466,9 +424,15 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
     private void Update()
     {
-        CreateSkeletonsOverTime();
+        if (goldSeaMesh == null && Time.unscaledTime >= nextBorderRebuildTime)
+        {
+            nextBorderRebuildTime = Time.unscaledTime + .25f;
+            Bounds bounds = spawnBounds.CaptureBounds;
+            if (bounds != sampledBounds)
+                RebuildTerrainBorder(bounds);
+        }
 
-        UpdateIntro();
+        CreateSkeletonsOverTime();
 
         UpdateBakedMesh();
 
@@ -477,42 +441,65 @@ public class SkeletonSeaFXMain : MonoBehaviour
         DrawSkeletons();
     }
 
-    private void UpdateIntro()
+    private void RebuildTerrainBorder(Bounds bounds)
     {
-        if (!introActive)
+        const float spacing = .6f;
+        sampledBounds = bounds;
+        bakedVertices.Clear();
+        bakedNormals.Clear();
+        spawnVertexIndices.Clear();
+        TerrainData data = spawnTerrain.terrainData;
+        Vector3 origin = spawnTerrain.GetPosition();
+        Vector3 size = data.size;
+        float inner = Mathf.Max(0f, bounds.extents.x - borderHalfWidth);
+        float outer = bounds.extents.x + borderHalfWidth;
+        float minX = Mathf.Max(bounds.center.x - outer, origin.x);
+        float maxX = Mathf.Min(bounds.center.x + outer, origin.x + size.x);
+        float minZ = Mathf.Max(bounds.center.z - outer, origin.z);
+        float maxZ = Mathf.Min(bounds.center.z + outer, origin.z + size.z);
+        float lowest = Mathf.Min(terrainHeightRange.x, terrainHeightRange.y);
+        float highest = Mathf.Max(terrainHeightRange.x, terrainHeightRange.y);
+        int holesResolution = data.holesResolution;
+        for (float x = minX; x <= maxX; x += spacing)
+        {
+            for (float z = minZ; z <= maxZ; z += spacing)
+            {
+                float squareDistance = Mathf.Max(Mathf.Abs(x - bounds.center.x), Mathf.Abs(z - bounds.center.z));
+                if (squareDistance < inner)
+                    continue;
+
+                float u = Mathf.Clamp01((x - origin.x) / size.x);
+                float v = Mathf.Clamp01((z - origin.z) / size.z);
+                float height = origin.y + data.GetInterpolatedHeight(u, v);
+                if (height < lowest || height > highest)
+                    continue;
+
+                if (data.IsHole(Mathf.Min((int)(u * holesResolution), holesResolution - 1),
+                        Mathf.Min((int)(v * holesResolution), holesResolution - 1)))
+                    continue;
+
+                spawnVertexIndices.Add(bakedVertices.Count);
+                bakedVertices.Add(new Vector3(x - origin.x, height - origin.y, z - origin.z));
+            }
+        }
+
+        if (skeletons == null)
             return;
 
-        introTimer +=
-            Time.deltaTime;
-
-        if (introTimer < introDuration)
-            return;
-
-        introActive = false;
-
-        // Switch future spawning
-        // to gameplay spawn point.
-
-        currentSpawnPointIndex = 1;
-
-        currentTargetSkeletonCount =
-            Mathf.Max(
-                1,
-                gameplaySkeletonCount
-            );
-
-        Debug.Log(
-            $"{name}: Intro finished. " +
-            $"Switching to gameplay spawn point " +
-            $"with target population " +
-            $"{currentTargetSkeletonCount}."
-        );
+        foreach (SkeletonInstance skeleton in skeletons)
+        {
+            if (skeleton != null)
+                skeleton.vertexIndex = -1;
+        }
+        foreach (SkeletonInstance skeleton in skeletons)
+        {
+            if (skeleton != null)
+            {
+                skeleton.animationTime = Random.Range(-3f, 0f);
+                AssignNewVertex(skeleton);
+            }
+        }
     }
-
-
-    // =================================================
-    // MESH BAKING
-    // =================================================
 
     private bool UpdateBakedMesh()
     {
@@ -622,157 +609,31 @@ public class SkeletonSeaFXMain : MonoBehaviour
     // BUILD SPAWN POINT POOLS
     // =================================================
 
-    private void BuildSpawnPointPools()
+    private void BuildSkinnedSpawnPool()
     {
-        spawnPointData =
-        new SpawnPointData[2];
+        spawnVertexIndices.Clear();
+        Vector3 center = skinnedSpawnPoint.position;
+        float radius = skinnedSpawnPoint.lossyScale.x;
+        float radiusSquared = radius * radius;
+        for (int i = 0; i < bakedVertices.Count; i++)
+        {
+            Vector3 position = SurfaceTransform.TransformPoint(bakedVertices[i]);
+            if ((position - center).sqrMagnitude <= radiusSquared)
+                spawnVertexIndices.Add(i);
+        }
 
-        // 0 = Intro
-        BuildSpawnPointPool(
-            0,
-            introSpawnPoint
-        );
-
-        // 1 = Gameplay
-        BuildSpawnPointPool(
-            1,
-            gameplaySpawnPoint
-        );
+        if (spawnVertexIndices.Count == 0)
+            Debug.LogWarning($"{name}: The skinned spawn area has no vertices.", this);
     }
 
-
-    private void BuildSpawnPointPool(
-        int index,
-        Transform spawnPoint)
+    private int GetRandomSpawnVertex(SkeletonInstance ignoreSkeleton = null)
     {
-        SpawnPointData data =
-            new SpawnPointData();
-
-        data.transform =
-            spawnPoint;
-
-        data.radius =
-            spawnPoint.lossyScale.x;
-
-        float radiusSqr =
-            data.radius *
-            data.radius;
-
-        Vector3 searchPosition =
-            spawnPoint.position;
-
-
-        // -------------------------------------------------
-        // FIND ALL VALID VERTICES
-        // -------------------------------------------------
-
-        for (int v = 0;
-             v < bakedVertices.Count;
-             v++)
-        {
-            Vector3 worldVertex =
-                goldSeaMesh.transform.TransformPoint(
-                    bakedVertices[v]
-                );
-
-
-            // -------------------------------------------------
-            // DISTANCE CHECK
-            // -------------------------------------------------
-
-            float distanceSqr =
-                (worldVertex -
-                 searchPosition).sqrMagnitude;
-
-            if (distanceSqr > radiusSqr)
-                continue;
-
-
-            // -------------------------------------------------
-            // SLOPE CHECK
-            // -------------------------------------------------
-
-            if (v >= bakedNormals.Count)
-                continue;
-
-
-            Vector3 worldNormal =
-                goldSeaMesh.transform.TransformDirection(
-                    bakedNormals[v]
-                ).normalized;
-
-
-            float slopeAngle =
-                Vector3.Angle(
-                    worldNormal,
-                    Vector3.up
-                );
-
-
-            if (slopeAngle > maxSpawnSlopeAngle)
-                continue;
-
-
-            // -------------------------------------------------
-            // VALID VERTEX
-            // -------------------------------------------------
-
-            data.validVertexIndices.Add(v);
-        }
-
-
-        spawnPointData[index] =
-            data;
-
-
-        Debug.Log(
-            $"{name}: Spawn Point {index} found " +
-            $"{data.validVertexIndices.Count} valid vertices " +
-            $"(radius: {data.radius:F2}, " +
-            $"max slope: {maxSpawnSlopeAngle:F1}°)."
-        );
-
-
-        if (data.validVertexIndices.Count == 0)
-        {
-            Debug.LogWarning(
-                $"{name}: Spawn Point {index} " +
-                $"has no valid vertices."
-            );
-        }
-    }
-
-    // =================================================
-    // GET RANDOM VERTEX
-    // =================================================
-
-    private int GetRandomVertexForSpawnPoint(
-        int spawnPointIndex,
-        SkeletonInstance ignoreSkeleton = null)
-    {
-        if (spawnPointData == null)
+        if (spawnVertexIndices.Count == 0)
             return -1;
-
-        if (spawnPointIndex < 0 ||
-            spawnPointIndex >= spawnPointData.Length)
-        {
-            return -1;
-        }
-
-        SpawnPointData data =
-            spawnPointData[spawnPointIndex];
-
-        if (data == null ||
-            data.validVertexIndices == null ||
-            data.validVertexIndices.Count == 0)
-        {
-            return -1;
-        }
-
         int attempts =
             Mathf.Min(
                 spawnPositionAttempts,
-                data.validVertexIndices.Count
+                spawnVertexIndices.Count
             );
 
         for (int attempt = 0; attempt < attempts; attempt++)
@@ -780,14 +641,14 @@ public class SkeletonSeaFXMain : MonoBehaviour
             int randomIndex =
                 Random.Range(
                     0,
-                    data.validVertexIndices.Count
+                    spawnVertexIndices.Count
                 );
 
             int candidateVertex =
-                data.validVertexIndices[randomIndex];
+                spawnVertexIndices[randomIndex];
 
             Vector3 candidatePosition =
-                goldSeaMesh.transform.TransformPoint(
+                SurfaceTransform.TransformPoint(
                     bakedVertices[candidateVertex]
                 );
 
@@ -804,8 +665,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
                     SkeletonInstance other =
                         skeletons[i];
 
-                    if (other == null ||
-                        !other.active)
+                    if (other == null)
                     {
                         continue;
                     }
@@ -821,7 +681,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
                     }
 
                     Vector3 otherPosition =
-                        goldSeaMesh.transform.TransformPoint(
+                        SurfaceTransform.TransformPoint(
                             bakedVertices[other.vertexIndex]
                         );
 
@@ -860,11 +720,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
     private void AssignNewVertex(
         SkeletonInstance skeleton)
     {
-        int newVertex =
-            GetRandomVertexForSpawnPoint(
-                skeleton.spawnPointIndex,
-                skeleton
-            );
+        int newVertex = GetRandomSpawnVertex(skeleton);
 
         if (newVertex < 0)
             return;
@@ -896,7 +752,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
 
         Vector3 worldNormal =
-            goldSeaMesh.transform.TransformDirection(
+            SurfaceTransform.TransformDirection(
                 localNormal
             );
 
@@ -915,17 +771,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
 
     private void CreateSkeletonArray()
     {
-        int maximumSkeletonCount =
-            Mathf.Max(
-                introSkeletonCount,
-                gameplaySkeletonCount
-            );
-
-        maximumSkeletonCount =
-            Mathf.Max(
-                1,
-                maximumSkeletonCount
-            );
+        int maximumSkeletonCount = Mathf.Max(1, goldSeaMesh == null ? terrainSkeletonCount : skinnedSkeletonCount);
 
         skeletons =
             new SkeletonInstance[
@@ -1066,12 +912,6 @@ public class SkeletonSeaFXMain : MonoBehaviour
         skeleton.meshVariantIndex =
     GetRandomMeshVariant();
 
-        skeleton.active =
-            index < introSkeletonCount;
-
-        skeleton.spawnPointIndex =
-            currentSpawnPointIndex;
-
         skeleton.position =
             Vector3.zero;
 
@@ -1088,10 +928,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
             );
 
         skeleton.animationTime =
-            Random.Range(
-                0f,
-                skeleton.animationDuration
-            );
+            goldSeaMesh == null ? Random.Range(-3f, 0f) : Random.Range(0f, skeleton.animationDuration);
 
         skeleton.randomSeed =
             Random.value;
@@ -1107,19 +944,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
         // ASSIGN SPAWN VERTEX
         // -------------------------------------------------
 
-        if (skeleton.active)
-        {
-            skeleton.vertexIndex =
-                GetRandomVertexForSpawnPoint(
-                    currentSpawnPointIndex,
-                    skeleton
-                );
-        }
-        else
-        {
-            skeleton.vertexIndex = -1;
-        }
-
+        skeleton.vertexIndex = GetRandomSpawnVertex();
 
         skeletons[index] =
             skeleton;
@@ -1147,8 +972,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
                 skeletons[i];
 
 
-            if (skeleton == null ||
-                !skeleton.active)
+            if (skeleton == null)
             {
                 continue;
             }
@@ -1171,50 +995,10 @@ public class SkeletonSeaFXMain : MonoBehaviour
             {
                 skeleton.animationTime -=
                     skeleton.animationDuration;
+                if (goldSeaMesh == null)
+                    skeleton.animationTime = 0f;
 
-                // -------------------------------------------------
-                // INTRO
-                // -------------------------------------------------
-
-                if (introActive)
-                {
-                    skeleton.spawnPointIndex =
-                        currentSpawnPointIndex;
-
-                    AssignNewVertex(
-                        skeleton
-                    );
-                }
-
-                // -------------------------------------------------
-                // GAMEPLAY
-                // -------------------------------------------------
-
-                else
-                {
-                    int activeCount =
-                        GetActiveSkeletonCount();
-
-                    // Too many skeletons?
-                    // Let this one retire naturally.
-
-                    if (activeCount >
-                        currentTargetSkeletonCount)
-                    {
-                        skeleton.active = false;
-                        continue;
-                    }
-
-                    // Otherwise respawn using
-                    // the new gameplay spawn area.
-
-                    skeleton.spawnPointIndex =
-                        currentSpawnPointIndex;
-
-                    AssignNewVertex(
-                        skeleton
-                    );
-                }
+                AssignNewVertex(skeleton);
 
                 // -------------------------------------------------
                 // NEW CYCLE RANDOMIZATION
@@ -1240,6 +1024,12 @@ public class SkeletonSeaFXMain : MonoBehaviour
             float normalizedTime =
                 skeleton.animationTime /
                 skeleton.animationDuration;
+
+            if (goldSeaMesh == null)
+            {
+                UpdateTerrainSkeleton(skeleton, normalizedTime);
+                continue;
+            }
 
 
             // -------------------------------------------------
@@ -1415,30 +1205,35 @@ public class SkeletonSeaFXMain : MonoBehaviour
         }
     }
 
-    private int GetActiveSkeletonCount()
-    {
-        if (skeletons == null)
-            return 0;
-
-        int count = 0;
-
-        for (int i = 0;
-             i < skeletons.Length;
-             i++)
-        {
-            if (skeletons[i] != null &&
-                skeletons[i].active)
-            {
-                count++;
-            }
-        }
-
-        return count;
-    }
-
     // =================================================
     // GET VERTEX WORLD POSITION
     // =================================================
+
+    private void UpdateTerrainSkeleton(SkeletonInstance skeleton, float normalizedTime)
+    {
+        float fadeIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, .2f, normalizedTime));
+        float fadeOut = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(.4f, 1f, normalizedTime));
+        const float peakOpacity = .5f;
+        skeleton.opacity = peakOpacity * fadeIn * fadeOut;
+        if (skeleton.opacity <= 0f || skeleton.vertexIndex < 0)
+            return;
+
+        Quaternion heading = Quaternion.Euler(0f, skeleton.randomZRotation, 0f);
+        float time = Mathf.Max(0f, skeleton.animationTime);
+        const float swayFrequency = 1.4f;
+        float phase = time * swayFrequency + skeleton.randomSeed * Mathf.PI * 2f;
+        float swayRadius = Mathf.Min(.08f, terrainDriftSpeed * .075f);
+        Vector3 origin = GetVertexWorldPosition(skeleton);
+        origin.y = terrainWorldHeight;
+        skeleton.position = origin + heading * new Vector3(Mathf.Sin(phase) * swayRadius, 0f, time * terrainDriftSpeed);
+
+        Vector3 travelDirection = heading * new Vector3(Mathf.Cos(phase) * swayFrequency * swayRadius,
+            0f, terrainDriftSpeed);
+        Quaternion facing = travelDirection.sqrMagnitude > .000001f
+            ? Quaternion.LookRotation(travelDirection, Vector3.up)
+            : heading;
+        skeleton.rotation = facing * Quaternion.Euler(rotationOffset);
+    }
 
     private Vector3 GetVertexWorldPosition(
         SkeletonInstance skeleton)
@@ -1457,7 +1252,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
             ];
 
 
-        return goldSeaMesh.transform.TransformPoint(
+        return SurfaceTransform.TransformPoint(
             localPosition
         );
     }
@@ -1519,8 +1314,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
                 SkeletonInstance skeleton =
                     skeletons[i];
 
-                if (skeleton == null ||
-                    !skeleton.active)
+                if (skeleton == null || skeleton.vertexIndex < 0)
                 {
                     continue;
                 }
@@ -1529,6 +1323,14 @@ public class SkeletonSeaFXMain : MonoBehaviour
                     variantIndex)
                 {
                     continue;
+                }
+
+                if (terrainOpacities != null)
+                {
+                    if (skeleton.opacity <= 0f)
+                        continue;
+
+                    terrainOpacities[matrixCount] = skeleton.opacity;
                 }
 
                 instanceMatrices[matrixCount] =
@@ -1548,6 +1350,13 @@ public class SkeletonSeaFXMain : MonoBehaviour
                     new RenderParams(
                         variant.material
                     );
+
+                renderParams.layer = gameObject.layer;
+                if (terrainProperties != null)
+                {
+                    terrainProperties.SetFloatArray(InstanceOpacityID, terrainOpacities);
+                    renderParams.matProps = terrainProperties;
+                }
 
                 Graphics.RenderMeshInstanced(
                     renderParams,
@@ -1569,8 +1378,6 @@ public class SkeletonSeaFXMain : MonoBehaviour
                 continue;
             }
 
-            float[] planeSeeds =
-    new float[skeletons.Length];
             int planeMatrixCount = 0;
 
             // -------------------------------------------------
@@ -1584,8 +1391,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
                 SkeletonInstance skeleton =
                     skeletons[i];
 
-                if (skeleton == null ||
-                    !skeleton.active)
+                if (skeleton == null || skeleton.vertexIndex < 0)
                 {
                     continue;
                 }
@@ -1622,10 +1428,7 @@ public class SkeletonSeaFXMain : MonoBehaviour
             // -------------------------------------------------
             // GPU INSTANCED PLANE DRAW
             // -------------------------------------------------
-            MaterialPropertyBlock props =
-                new MaterialPropertyBlock();
-
-            props.SetFloatArray(
+            planeProperties.SetFloatArray(
                 "_Seed",
                 planeSeeds
             );
@@ -1635,8 +1438,8 @@ public class SkeletonSeaFXMain : MonoBehaviour
                     variant.planeMaterial
                 );
 
-            planeRenderParams.matProps =
-                props;
+            planeRenderParams.layer = gameObject.layer;
+            planeRenderParams.matProps = planeProperties;
 
             Graphics.RenderMeshInstanced(
                 planeRenderParams,

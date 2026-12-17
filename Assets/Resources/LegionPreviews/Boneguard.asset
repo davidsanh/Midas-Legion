@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 04be253a34aa4791bf7b2d7a423ca173, type: 3}
+  m_Name: Boneguard
+  m_EditorClassIdentifier: Assembly-CSharp::LegionPreviewModel
+  displayName: BONEGUARD
+  model: {fileID: 919132149155446097, guid: b9470097dfff5be4e9ad28e4b8d534a4, type: 3}
+  avatar: {fileID: 9000000, guid: b3ff5d879004fdc42b74ea856d955879, type: 3}
+  idle: {fileID: 2609473497567688449, guid: 0bdf220fde8fe5248897ec9b14683bce, type: 3}
+  facingAngle: 15
+  framing: 0.84

@@ -244,6 +244,7 @@ Shader "Midas/WorldOceanDepthShader"
 
             float4 _DayNightPositionWS;
             float4 _DayNightDirectionWS;
+            float _ChapterNightMode;
 
 
             struct Attributes
@@ -678,6 +679,9 @@ Shader "Midas/WorldOceanDepthShader"
                 float3 positionWS
             )
             {
+                if (_ChapterNightMode != 0.0)
+                    return step(0.0, _ChapterNightMode);
+
                 float3 direction =
                     normalize(
                         _DayNightDirectionWS.xyz

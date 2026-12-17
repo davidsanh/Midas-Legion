@@ -1,19 +1,99 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
 
 public class MainMenuCamera : MonoBehaviour
 {
-    public enum CameraState
-    {
-        Normal,
-        LevelPreview,
-        ReturningFromPreview
-    }
-
     [Header("Camera Rotation")]
     [SerializeField]
     private Vector3 cameraRotation =
         new Vector3(45f, 45f, 0f);
+
+    [Header("Chapter Focus")]
+    [SerializeField, Min(0.1f)] private float chapterDistance = 4f;
+    [SerializeField, Min(0.01f)] private float chapterTransitionDuration = 0.65f;
+    [SerializeField, Range(0f, 0.05f)] private float completionShake = 0.014f;
+    private Vector3 completionOffset;
+    [Header("Transitions")]
+    [SerializeField, Min(0.01f)] private float switchDuration = 0.55f;
+    [SerializeField, Min(0f)] private float switchPullback = 1.2f;
+    [SerializeField, Min(0.01f)] private float completionDuration = 0.9f;
+    [SerializeField, Min(0.01f)] private float launchDuration = 0.7f;
+    [SerializeField, Range(0.2f, 1f)] private float launchDistanceScale = 0.5f;
+
+    private enum View { Map, Chapter, Switch, Completion, Launch, Returning }
+    private View view;
+    private Vector3 pivot, origin, destination;
+    private float distance, startDistance, endDistance;
+    private float progress = 1f, duration, startBlend, startPanel, pullback;
+    private Quaternion startRotation;
+    public bool IsTransitioning => progress < 1f;
+    public bool Launching => view == View.Launch;
+    public float LaunchBlend => Launching ? Mathf.SmoothStep(0f, 1f, progress) : 0f;
+    public float ChapterPanelBlend { get; private set; }
+    [Header("Chapter Orbit")]
+    [SerializeField, Min(1f)] private float orbitSeconds = 48f;
+    [SerializeField] private float orbitYaw = 6f;
+    [SerializeField] private float orbitPitch = 2f;
+    private float orbitPhase;
+    private bool InChapter => view == View.Chapter || view == View.Switch;
+    private Camera mapCamera;
+    private UIMapObject[] markers;
+    private UIMapObject hovered, pressed;
+    private Vector2 pressPosition;
+    private readonly System.Collections.Generic.List<RaycastResult> uiHits = new();
+    private PointerEventData pointer;
+    private ChapterBorder chapterBorder;
+    private ChapterBorder highlighted;
+    private float highlightBlend;
+    [SerializeField, Range(0f, 1f)] private float selectionOpacity = 0.10f;
+
+    [SerializeField] private ChapterCrack chapterCrack = new();
+
+    private bool cracksDirty;
+    private void InvalidateCracks() => cracksDirty = true;
+
+    private void OnEnable()
+    {
+        ChapterProgress.CompletionChanged += InvalidateCracks;
+        InvalidateCracks();
+    }
+
+    private void RefreshCracks()
+    {
+        chapterCrack.Clear();
+        foreach (var border in FindObjectsByType<ChapterBorder>(FindObjectsSortMode.None))
+        {
+            if (border.chapterNumber >= 0 && border.destinations.Count > 0 &&
+                ChapterProgress.IsCompleted(border.chapterNumber, border.chapterPartNumber, out _))
+                chapterCrack.ShowCompleted(border);
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (hovered) hovered.ModelHovered = false;
+        hovered = pressed = null;
+        ChapterProgress.CompletionChanged -= InvalidateCracks;
+        UpdateHighlight(null, 0f);
+        chapterCrack.Clear();
+    }
+
+    private void UpdateHighlight(ChapterBorder border, float blend)
+    {
+        if (highlighted != border)
+        {
+            highlighted = border;
+            if (border) border.BindSelection();
+        }
+        if (highlightBlend == blend) return;
+        highlightBlend = blend;
+        Shader.SetGlobalFloat("_ChapterSelectionOpacity", blend);
+    }
+    public ChapterBorder FocusedBorder => view != View.Map && !IsReturningToMap ? chapterBorder : null;
+    public float ChapterBlend { get; private set; }
+    public bool ShowingCompletion => view == View.Completion;
+    public bool IsReturningToMap => view == View.Returning;
 
     [Header("Movement")]
     [SerializeField] private float movementSmoothing = 10f;
@@ -44,22 +124,7 @@ public class MainMenuCamera : MonoBehaviour
     [SerializeField] private float boundsReturnSpeed = 5f;
     [SerializeField] private float boundsReturnDistance = 0.5f;
 
-    [Header("Level Preview")]
-    [SerializeField] private RectTransform levelCameraAnchor;
-    [SerializeField] private float previewMoveSpeed = 3f;
-    [SerializeField] private float previewZoomSpeed = 3f;
-    [SerializeField] private float previewPositionTolerance = 0.01f;
-
-    private Camera cameraComponent;
-
-    private CameraState currentState =
-        CameraState.Normal;
-
-    private Transform currentPreviewCameraTarget;
-
     private Vector3 panPosition;
-    private Vector3 savedPanPosition;
-    private Vector3 savedPosition;
 
     private Vector3 moveVelocity;
 
@@ -69,22 +134,9 @@ public class MainMenuCamera : MonoBehaviour
     private float zoomValue;
     private float targetZoomValue;
 
-    private float previewZoom;
-    private float targetPreviewZoom;
-
     private void Awake()
     {
-        cameraComponent = Camera.main;
-
-        if (cameraComponent == null)
-        {
-            Debug.LogError(
-                "MainMenuCamera: No Main Camera found."
-            );
-
-            return;
-        }
-
+        mapCamera = GetComponentInChildren<Camera>();
         transform.rotation =
             Quaternion.Euler(cameraRotation);
 
@@ -109,38 +161,132 @@ public class MainMenuCamera : MonoBehaviour
         ApplyCameraPosition();
     }
 
-    private void Update()
+    // Snapshot the displayed pose so every move can interrupt the previous one.
+    private void Begin(View next, Vector3 target, float zoom, float seconds, float arc = 0f)
     {
-        if (cameraComponent == null)
-            return;
+        if (view == View.Map) orbitPhase = 0f;
+        view = next;
+        origin = pivot;
+        startDistance = distance;
+        startRotation = transform.rotation;
+        startBlend = ChapterBlend;
+        startPanel = ChapterPanelBlend;
+        destination = target;
+        endDistance = zoom;
+        duration = Mathf.Max(0.01f, seconds);
+        pullback = arc;
+        progress = 0f;
+    }
 
-        if (currentState == CameraState.LevelPreview)
+    public void FocusChapter(Transform target)
+    {
+        if (!target || ShowingCompletion || Launching) return;
+        bool switching = InChapter;
+        chapterBorder = target.GetComponent<ChapterBorder>();
+        Begin(switching ? View.Switch : View.Chapter, target.position, chapterDistance,
+            switching ? switchDuration : chapterTransitionDuration,
+            switching ? Mathf.Min(switchPullback, Vector3.Distance(pivot, target.position) * 0.5f) : 0f);
+        ChapterPanelBlend = startPanel = 0f;
+    }
+
+    public void BeginLaunch()
+    {
+        Begin(View.Launch, destination, chapterDistance * launchDistanceScale, launchDuration);
+    }
+
+    public void CancelLaunch()
+    {
+        if (Launching) Begin(View.Chapter, destination, chapterDistance, chapterTransitionDuration);
+    }
+
+    public void ShowCompletion(ChapterBorder border)
+    {
+        if (ShowingCompletion && chapterBorder == border) return;
+        chapterBorder = border;
+        SetInputEnabled(false);
+        Transform target = border.completionCameraTarget ? border.completionCameraTarget : border.transform;
+        Begin(View.Completion, target.position, chapterDistance, completionDuration);
+    }
+
+    public void EndCompletion()
+    {
+        completionOffset = Vector3.zero;
+        BeginReturn();
+        SetInputEnabled(UIManager.Instance == null || !UIManager.Instance.BlocksCameraInput);
+    }
+
+    public void ShakeCompletion(float progress, float duration)
+    {
+        // Integrate a falling frequency (15 to 2 Hz) so the shake never reverses its clock.
+        float phase = 2f * Mathf.PI * duration * progress * (15f - 6.5f * progress);
+        float remaining = 1f - progress;
+        float strength = chapterDistance * completionShake * remaining * remaining;
+        float x = 0.72f * Mathf.Cos(phase) + 0.28f * Mathf.Cos(phase * 1.37f);
+        float y = 0.62f * Mathf.Sin(phase * 0.83f - 1f) - 0.23f * Mathf.Cos(phase * 1.21f);
+        completionOffset = (transform.right * x + transform.up * y) * strength;
+        // Reveal runs after Update at full focus. Apply this frame's offset without accumulating it.
+        transform.position = pivot - transform.forward * distance + completionOffset;
+    }
+
+    public void ReturnToMap()
+    {
+        if (InChapter) BeginReturn();
+    }
+
+    private void BeginReturn()
+    {
+        Begin(View.Returning, panPosition, zoomValue, chapterTransitionDuration);
+    }
+
+    private void UpdateView(float dt)
+    {
+        Vector3 angles = cameraRotation;
+        if (InChapter)
         {
-            HandleLevelPreviewCamera();
+            orbitPhase = Mathf.Repeat(orbitPhase + dt * 2f * Mathf.PI / orbitSeconds, 2f * Mathf.PI);
+            angles.x += orbitPitch * Mathf.Sin(2f * orbitPhase);
+            angles.y += orbitYaw * Mathf.Sin(orbitPhase);
+        }
+        Quaternion rotation = Quaternion.Euler(angles);
+        if (!IsTransitioning)
+        {
+            if (InChapter) ApplyView(rotation);
             return;
         }
 
-        if (
-            currentState ==
-            CameraState.ReturningFromPreview
-        )
+        progress = Mathf.Min(1f, progress + dt / duration);
+        float p = progress;
+        float t = Mathf.Clamp01(p * p * p * (p * (6f * p - 15f) + 10f));
+        ChapterBlend = Mathf.Lerp(startBlend, IsReturningToMap ? 0f : 1f, t);
+        ChapterPanelBlend = Mathf.Lerp(startPanel, InChapter ? 1f : 0f, t);
+        pivot = Vector3.Lerp(origin, destination, t);
+        distance = Mathf.Lerp(startDistance, endDistance, t) + pullback * 4f * t * (1f - t);
+        ApplyView(Quaternion.Slerp(startRotation, rotation, t));
+        if (IsReturningToMap && !IsTransitioning) view = View.Map;
+    }
+
+    private void ApplyView(Quaternion rotation)
+    {
+        transform.SetPositionAndRotation(pivot - rotation * Vector3.forward * distance + completionOffset, rotation);
+    }
+
+    private void Update()
+    {
+        // Wait until all markers have applied the saved access state.
+        if (cracksDirty)
         {
-            HandleReturningFromPreview();
+            cracksDirty = false;
+            RefreshCracks();
+        }
+        chapterCrack.Draw(ShowingCompletion ? null : FocusedBorder);
+        if (view != View.Map)
+        {
+            UpdateView(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
             return;
         }
 
         if (!inputEnabled)
-        {
-            moveVelocity = Vector3.zero;
-            isDragging = false;
-
-            transform.rotation =
-                Quaternion.Euler(cameraRotation);
-
-            ApplyCameraPosition();
-
             return;
-        }
 
         HandlePan();
         HandleZoom();
@@ -156,6 +302,107 @@ public class MainMenuCamera : MonoBehaviour
     // INPUT CONTROL
     // ============================================================
 
+    private bool OverControl(Vector2 position, out UIMapObject pin)
+    {
+        pin = null;
+        var events = EventSystem.current;
+        if (!events) return false;
+        pointer ??= new PointerEventData(events);
+        pointer.Reset();
+        pointer.position = position;
+        events.RaycastAll(pointer, uiHits);
+        foreach (var hit in uiHits)
+        {
+            if (!(hit.module is UnityEngine.UI.GraphicRaycaster)) continue;
+            // Treat a pin and its model as one target, even if the pointer crosses their boundary.
+            var go = hit.gameObject;
+            pin = go.GetComponentInParent<UIMapObject>();
+            if (pin)
+            {
+                if (!pin.CanInteract || (InChapter && pin.Border == chapterBorder)) pin = null;
+                return false;
+            }
+            if (ExecuteEvents.GetEventHandler<IPointerClickHandler>(go) ||
+                ExecuteEvents.GetEventHandler<IPointerDownHandler>(go) ||
+                ExecuteEvents.GetEventHandler<IDragHandler>(go)) return true;
+        }
+        return false;
+    }
+
+    private UIMapObject PickModel(Vector2 position)
+    {
+        markers ??= FindObjectsByType<UIMapObject>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        Ray ray = mapCamera.ScreenPointToRay(position);
+        float nearest = mapCamera.farClipPlane;
+        float closestPixels = 14f * 14f;
+        UIMapObject direct = null, nearby = null;
+        foreach (var marker in markers)
+        {
+            if (!marker || !marker.isActiveAndEnabled || !marker.CanInteract ||
+                (InChapter && marker.Border == chapterBorder)) continue;
+            if (!marker.ModelCollider) marker.BindModel();
+            var sphere = marker.ModelCollider;
+            if (!sphere || !sphere.enabled || !sphere.gameObject.activeInHierarchy) continue;
+            // In close-up, use the visible model's bounds so oversized trigger spheres
+            // cannot intercept clicks intended for a neighbouring chapter.
+            if (InChapter && marker.Border && marker.Border.worldModel)
+            {
+                var model = marker.Border.worldModel;
+                if (model.bounds.IntersectRay(ray, out float depth) && depth < nearest)
+                {
+                    nearest = depth;
+                    direct = marker;
+                }
+            }
+            else if (sphere.Raycast(ray, out var hit, nearest))
+            {
+                nearest = hit.distance;
+                direct = marker;
+            }
+            // Keep distant models clickable without enlarging overlapping colliders.
+            Vector3 screen = mapCamera.WorldToScreenPoint(sphere.transform.TransformPoint(sphere.center));
+            if (screen.z < mapCamera.nearClipPlane || screen.z > mapCamera.farClipPlane) continue;
+            float distance = ((Vector2)screen - position).sqrMagnitude;
+            if (distance >= closestPixels) continue;
+            closestPixels = distance;
+            nearby = marker;
+        }
+        return direct ? direct : nearby;
+    }
+
+    private void LateUpdate()
+    {
+        // Resolve the nearest model after the camera and UI have processed input.
+        var mouse = Mouse.current;
+        Vector2 position = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
+        UIMapObject pin = null;
+        bool canPick = mouse != null && mapCamera && UIManager.Instance && UIManager.Instance.CanPickChapter &&
+                       mapCamera.pixelRect.Contains(position) && !OverControl(position, out pin);
+        if (hovered) hovered.ModelHovered = false;
+        hovered = canPick ? (pin ? pin : PickModel(position)) : null;
+        if (hovered) hovered.ModelHovered = true;
+        if (!canPick) pressed = null;
+        else if (mouse.leftButton.wasPressedThisFrame)
+        {
+            pressed = hovered;
+            pressPosition = position;
+        }
+        if (mouse != null && mouse.leftButton.wasReleasedThisFrame)
+        {
+            if (pressed && pressed.Border != FocusedBorder &&
+                (pressed == hovered || (position - pressPosition).sqrMagnitude <= 36f))
+                pressed.SelectChapter();
+            pressed = null;
+        }
+
+        ChapterBorder outline = hovered ? hovered.Border : chapterBorder;
+        float blend = hovered ? 1f : ChapterBlend;
+        bool visible = outline && outline.isActiveAndEnabled && blend > 0f;
+        bool selected = visible && (hovered || InChapter) && !ShowingCompletion && outline.points.Count >= 3;
+        UpdateHighlight(selected ? outline : null, selected ? blend * selectionOpacity : 0f);
+        if (visible) outline.Draw(blend, selected);
+    }
+
     public void SetInputEnabled(
         bool enabled
     )
@@ -166,233 +413,13 @@ public class MainMenuCamera : MonoBehaviour
         {
             moveVelocity = Vector3.zero;
             isDragging = false;
+            targetZoomValue = zoomValue;
         }
     }
 
     public bool IsInputEnabled()
     {
         return inputEnabled;
-    }
-
-    // ============================================================
-    // LEVEL PREVIEW
-    // ============================================================
-
-    public void EnterLevelPreview(
-        Transform cameraTarget,
-        float requestedZoom
-    )
-    {
-        if (cameraTarget == null)
-        {
-            Debug.LogWarning(
-                "MainMenuCamera: Level Preview Camera Target is missing."
-            );
-
-            return;
-        }
-
-        if (levelCameraAnchor == null)
-        {
-            Debug.LogWarning(
-                "MainMenuCamera: Level Camera Anchor is missing."
-            );
-
-            return;
-        }
-
-        if (currentState == CameraState.Normal)
-        {
-            savedPosition = transform.position;
-            savedPanPosition = panPosition;
-
-            moveVelocity = Vector3.zero;
-            isDragging = false;
-        }
-
-        currentPreviewCameraTarget =
-            cameraTarget;
-
-        targetPreviewZoom =
-            Mathf.Max(
-                requestedZoom,
-                0.01f
-            );
-
-        if (currentState != CameraState.LevelPreview)
-        {
-            previewZoom =
-                targetPreviewZoom;
-        }
-
-        currentState =
-            CameraState.LevelPreview;
-    }
-
-    public void ExitLevelPreview()
-    {
-        if (
-            currentState !=
-            CameraState.LevelPreview
-        )
-        {
-            return;
-        }
-
-        currentState =
-            CameraState.ReturningFromPreview;
-    }
-
-    private void HandleLevelPreviewCamera()
-    {
-        if (currentPreviewCameraTarget == null)
-            return;
-
-        if (levelCameraAnchor == null)
-            return;
-
-        transform.rotation =
-            Quaternion.Euler(cameraRotation);
-
-        float zoomT =
-            1f -
-            Mathf.Exp(
-                -previewZoomSpeed *
-                Time.deltaTime
-            );
-
-        previewZoom =
-            Mathf.Lerp(
-                previewZoom,
-                targetPreviewZoom,
-                zoomT
-            );
-
-        Vector2 anchorScreenPosition =
-            RectTransformUtility.WorldToScreenPoint(
-                null,
-                levelCameraAnchor.position
-            );
-
-        Vector3 targetPosition =
-            currentPreviewCameraTarget.position;
-
-        Vector3 cameraDirection =
-            transform.forward;
-
-        Vector3 desiredCameraPosition =
-            targetPosition -
-            cameraDirection *
-            previewZoom;
-
-        Vector3 targetScreenPosition =
-            cameraComponent.WorldToScreenPoint(
-                targetPosition
-            );
-
-        Vector2 screenDifference =
-            anchorScreenPosition -
-            new Vector2(
-                targetScreenPosition.x,
-                targetScreenPosition.y
-            );
-
-        float distance =
-            Mathf.Max(
-                previewZoom,
-                0.01f
-            );
-
-        float verticalWorldSize =
-            2f *
-            distance *
-            Mathf.Tan(
-                cameraComponent.fieldOfView *
-                0.5f *
-                Mathf.Deg2Rad
-            );
-
-        float worldUnitsPerPixel =
-            verticalWorldSize /
-            Mathf.Max(
-                Screen.height,
-                1
-            );
-
-        Vector3 screenOffset =
-            cameraComponent.transform.right *
-            screenDifference.x *
-            worldUnitsPerPixel;
-
-        screenOffset +=
-            cameraComponent.transform.up *
-            screenDifference.y *
-            worldUnitsPerPixel;
-
-        desiredCameraPosition -=
-            screenOffset;
-
-        float positionT =
-            1f -
-            Mathf.Exp(
-                -previewMoveSpeed *
-                Time.deltaTime
-            );
-
-        transform.position =
-            Vector3.Lerp(
-                transform.position,
-                desiredCameraPosition,
-                positionT
-            );
-    }
-
-    private void HandleReturningFromPreview()
-    {
-        float positionT =
-            1f -
-            Mathf.Exp(
-                -previewMoveSpeed *
-                Time.deltaTime
-            );
-
-        transform.position =
-            Vector3.Lerp(
-                transform.position,
-                savedPosition,
-                positionT
-            );
-
-        transform.rotation =
-            Quaternion.Euler(cameraRotation);
-
-        bool positionFinished =
-            Vector3.Distance(
-                transform.position,
-                savedPosition
-            ) <
-            previewPositionTolerance;
-
-        if (positionFinished)
-        {
-            transform.position =
-                savedPosition;
-
-            transform.rotation =
-                Quaternion.Euler(cameraRotation);
-
-            panPosition =
-                savedPanPosition;
-
-            currentPreviewCameraTarget =
-                null;
-
-            currentState =
-                CameraState.Normal;
-
-            moveVelocity =
-                Vector3.zero;
-        }
     }
 
     // ============================================================
@@ -695,6 +722,8 @@ public class MainMenuCamera : MonoBehaviour
 
     private void ApplyCameraPosition()
     {
+        pivot = panPosition;
+        distance = zoomValue;
         transform.position =
             panPosition -
             transform.forward *
@@ -750,20 +779,5 @@ public class MainMenuCamera : MonoBehaviour
                 maxZ
             )
         );
-    }
-
-    // ============================================================
-    // STATE
-    // ============================================================
-
-    public CameraState GetCameraState()
-    {
-        return currentState;
-    }
-
-    public bool IsLevelPreviewActive()
-    {
-        return currentState ==
-            CameraState.LevelPreview;
     }
 }

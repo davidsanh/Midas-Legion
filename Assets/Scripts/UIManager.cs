@@ -8,6 +8,18 @@ public class UIManager : MonoBehaviour
 {
     public static UIManager Instance { get; private set; }
 
+    public bool MenuReady => menuInitialized && currentState == UIState.Normal && !popupOpen;
+    public bool InChapterSelect => currentState == UIState.ChapterFocus ||
+        (currentState == UIState.LevelPreview && currentLevelPreviewPanel != null &&
+         currentLevelPreviewPanel.TryGetComponent<ChapterPanel>(out _));
+    public bool BlocksCameraInput => currentState != UIState.Normal || popupOpen || ShowingCompletion;
+    private bool Launching => mainMenuCamera != null && mainMenuCamera.Launching;
+    public bool CanPickChapter => !popupOpen && !ShowingCompletion && !Launching &&
+        (currentState == UIState.ChapterFocus || (MenuReady && !HideMapMarkers));
+    private bool ShowingCompletion => mainMenuCamera != null && mainMenuCamera.ShowingCompletion;
+    public bool HideMapMarkers => ShowingCompletion || currentState == UIState.ChapterFocus ||
+                                  (mainMenuCamera != null && mainMenuCamera.IsReturningToMap);
+
     public enum UIState
     {
         Normal,
@@ -15,12 +27,17 @@ public class UIManager : MonoBehaviour
         MyLegion,
         Achievements,
         Options,
-        LevelPreview
+        LevelPreview,
+        ChapterFocus
     }
 
     [Header("Persistent Global UI")]
     [SerializeField] private RectTransform topPanel;
     [SerializeField] private GameObject gameTitle;
+    [SerializeField] private TMPro.TMP_Text chapterTitle;
+    private CanvasGroup mapTitleGroup;
+    private CanvasGroup chapterTitleGroup;
+    private bool followChapterCamera;
     [SerializeField] private GameObject inGameContainer;
     [SerializeField] private UnityEngine.UI.Button startGameButton;
     [SerializeField] private AudioClip startGameSound;
@@ -41,6 +58,15 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject levelPreviewContainer;
     [SerializeField] private GameObject popupPanel;
 
+    [Header("Demo Mode")]
+    [SerializeField] private bool demoMode;
+
+    [Header("Popups")]
+    [SerializeField] private GamePopup campaignDemoPopup;
+    [SerializeField] private GamePopup achievementsDemoPopup;
+    [SerializeField] private GamePopup mainMenuExitPopup;
+    [SerializeField] private GamePopup inGameExitPopup;
+
     [Header("Main Menu Camera")]
     [SerializeField] private MainMenuCamera mainMenuCamera;
 
@@ -50,8 +76,13 @@ public class UIManager : MonoBehaviour
         UIState.Normal;
 
     private GameObject currentLevelPreviewPanel;
+    private CanvasGroup focusedPanel;
+    private Canvas levelPreviewCanvas;
+    private int levelPreviewCanvasOrder;
     private bool popupOpen;
-    private ExitConfirmation exitConfirmation;
+    private GamePopup activePopup;
+    private Transform reparentedPopup;
+    private Transform originalPopupParent;
 
     private float topStartY = 300f;
     private float topTargetY = 0f;
@@ -60,6 +91,8 @@ public class UIManager : MonoBehaviour
     private float animationDelay = 1f;
 
     private float fadeSpeedMultiplier = 1f;
+    private RectTransform dayNightSlider;
+    private bool menuInitialized;
 
     private void Awake()
     {
@@ -76,6 +109,8 @@ public class UIManager : MonoBehaviour
 
         if (gameTitle == null && topPanel != null)
             gameTitle = topPanel.Find("Game Title")?.gameObject;
+        mapTitleGroup = PrepareTitle(gameTitle);
+        chapterTitleGroup = PrepareTitle(chapterTitle != null ? chapterTitle.gameObject : null);
         if (inGameContainer == null && topPanel != null)
             inGameContainer = topPanel.Find("In-Game Container")?.gameObject;
         if (startGameButton == null && inGameContainer != null)
@@ -85,8 +120,6 @@ public class UIManager : MonoBehaviour
         GameOptions.Initialize();
         if (GetComponent<MusicManager>() == null)
             gameObject.AddComponent<MusicManager>();
-        if (optionsPanel != null && optionsPanel.GetComponent<OptionsMenu>() == null)
-            optionsPanel.AddComponent<OptionsMenu>();
 
         DontDestroyOnLoad(gameObject);
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -114,6 +147,7 @@ public class UIManager : MonoBehaviour
 
     private void Start()
     {
+        PrepareDayNightSlider(SceneManager.GetActiveScene());
         StartCoroutine(
             InitializeMenu()
         );
@@ -121,6 +155,7 @@ public class UIManager : MonoBehaviour
 
     private void Update()
     {
+        if (Launching) return;
         if (
             Input.GetKeyDown(
                 KeyCode.Escape
@@ -142,6 +177,7 @@ public class UIManager : MonoBehaviour
 
         if (topPanel == null)
         {
+            FinishMenuIntro();
             yield break;
         }
 
@@ -208,6 +244,58 @@ public class UIManager : MonoBehaviour
         {
             fadeImage.alpha = 0f;
         }
+
+        FinishMenuIntro();
+    }
+
+    // Include the preset buttons below the bar in the offscreen entrance position.
+    private const float SliderHiddenY = 220f;
+
+    private void PrepareDayNightSlider(Scene scene)
+    {
+        dayNightSlider = null;
+        if (scene.name != "MainMenu")
+            return;
+
+        DayNightSlider slider = FindFirstObjectByType<DayNightSlider>();
+        if (slider == null || slider.gameObject.scene != scene)
+            return;
+
+        dayNightSlider = slider.transform as RectTransform;
+        if (dayNightSlider != null)
+            SetSliderY(dayNightSlider, SliderHiddenY);
+    }
+
+    private void FinishMenuIntro()
+    {
+        menuInitialized = true;
+        if (dayNightSlider != null)
+            StartCoroutine(AnimateDayNightSlider(dayNightSlider));
+    }
+
+    private static IEnumerator AnimateDayNightSlider(RectTransform slider)
+    {
+        yield return MoveSliderY(slider, SliderHiddenY, -150f, 1.2f);
+        yield return MoveSliderY(slider, -150f, -135f, 0.19f);
+        yield return MoveSliderY(slider, -135f, -140f, 0.15f);
+    }
+
+    private static IEnumerator MoveSliderY(RectTransform slider, float from, float to, float duration)
+    {
+        float elapsed = 0f;
+        while (slider != null && elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            SetSliderY(slider, Mathf.SmoothStep(from, to, elapsed / duration));
+            yield return null;
+        }
+    }
+
+    private static void SetSliderY(RectTransform slider, float y)
+    {
+        Vector2 position = slider.anchoredPosition;
+        position.y = y;
+        slider.anchoredPosition = position;
     }
 
     private void HandleEscape()
@@ -215,15 +303,6 @@ public class UIManager : MonoBehaviour
         if (popupOpen)
         {
             ClosePopup();
-            return;
-        }
-
-        if (
-            currentState ==
-            UIState.LevelPreview
-        )
-        {
-            CloseLevelPreview();
             return;
         }
 
@@ -256,15 +335,6 @@ public class UIManager : MonoBehaviour
             ClosePopup();
         }
 
-        if (
-            currentState ==
-            UIState.LevelPreview &&
-            newState != UIState.LevelPreview
-        )
-        {
-            CloseLevelPreview();
-        }
-
         currentState =
             newState;
 
@@ -273,8 +343,64 @@ public class UIManager : MonoBehaviour
         UpdateCameraInput();
     }
 
+    private void LateUpdate()
+    {
+        if (followChapterCamera)
+        {
+            // The camera updates its eased blend in Update, including mid-move reversals.
+            if (mainMenuCamera == null ||
+                (currentState != UIState.ChapterFocus && !mainMenuCamera.IsReturningToMap))
+            {
+                followChapterCamera = false;
+                UpdateGameTitleVisibility();
+            }
+            else
+                BlendTitles(mainMenuCamera.ChapterBlend);
+        }
+
+        if (focusedPanel == null)
+            return;
+
+        if (mainMenuCamera == null ||
+            (currentState != UIState.ChapterFocus && !mainMenuCamera.IsReturningToMap))
+        {
+            HideFocusedPanel();
+            return;
+        }
+
+        focusedPanel.alpha = mainMenuCamera.ChapterPanelBlend;
+        bool interactive = !Launching && currentState == UIState.ChapterFocus && focusedPanel.alpha >= 0.5f;
+        focusedPanel.interactable = interactive;
+        focusedPanel.blocksRaycasts = interactive;
+    }
+
+    private void HideFocusedPanel()
+    {
+        focusedPanel.gameObject.SetActive(false);
+        focusedPanel.alpha = 1f;
+        focusedPanel.interactable = true;
+        focusedPanel.blocksRaycasts = true;
+        focusedPanel = null;
+    }
+
     private void UpdateMainPanel()
     {
+        UpdateGameTitleVisibility();
+        if (currentState != UIState.ChapterFocus && mainMenuCamera != null)
+            mainMenuCamera.ReturnToMap();
+
+        if (focusedPanel != null && currentState != UIState.Normal && currentState != UIState.ChapterFocus)
+            HideFocusedPanel();
+
+        if (currentState != UIState.LevelPreview)
+            RestoreLevelPreviewCanvas();
+
+        if (currentState != UIState.LevelPreview && currentLevelPreviewPanel != null)
+        {
+            currentLevelPreviewPanel.SetActive(false);
+            currentLevelPreviewPanel = null;
+        }
+
         if (archivePanel != null)
             archivePanel.SetActive(false);
 
@@ -346,16 +472,7 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        bool shouldShowEffect =
-            currentState != UIState.Normal &&
-            currentState != UIState.LevelPreview;
-
-        if (popupOpen)
-        {
-            shouldShowEffect = true;
-        }
-
-        if (shouldShowEffect)
+        if (popupOpen || (currentState != UIState.Normal && currentState != UIState.ChapterFocus))
         {
             uiOverlayEffect.Show();
         }
@@ -372,13 +489,7 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        bool cameraInputEnabled =
-            currentState == UIState.Normal &&
-            !popupOpen;
-
-        mainMenuCamera.SetInputEnabled(
-            cameraInputEnabled
-        );
+        mainMenuCamera.SetInputEnabled(!BlocksCameraInput);
     }
 
     private void CloseAllMenus()
@@ -407,9 +518,26 @@ public class UIManager : MonoBehaviour
 
     public void OpenAchievements()
     {
+        if (demoMode)
+        {
+            OpenModal(achievementsDemoPopup);
+            return;
+        }
+
         SetState(
             UIState.Achievements
         );
+    }
+
+    public void OpenCampaigns()
+    {
+        if (demoMode)
+        {
+            OpenModal(campaignDemoPopup);
+            return;
+        }
+
+        OpenMyLegion();
     }
 
     public void OpenOptions()
@@ -419,23 +547,68 @@ public class UIManager : MonoBehaviour
         );
     }
 
-    public void OpenLevelPreview(
-        GameObject previewPanel,
-        Transform cameraTarget,
-        float previewZoom
-    )
+    public void LaunchChapter(Action load)
+    {
+        if (Launching || ShowingCompletion) return;
+        if (currentState != UIState.ChapterFocus || !mainMenuCamera || !mainMenuCamera.isActiveAndEnabled)
+        {
+            load();
+            return;
+        }
+        StartCoroutine(PlayLaunch(mainMenuCamera, load));
+    }
+
+    private IEnumerator PlayLaunch(MainMenuCamera rig, Action load)
+    {
+        rig.BeginLaunch();
+        try
+        {
+            while (rig && rig.isActiveAndEnabled && rig.IsTransitioning)
+            {
+                if (fadeImage) fadeImage.alpha = rig.LaunchBlend;
+                yield return null;
+            }
+            if (!rig || !rig.Launching) yield break;
+            if (fadeImage) fadeImage.alpha = 1f;
+            yield return null;
+            load();
+            // A successful single-scene load destroys the menu rig.
+            yield return null;
+        }
+        finally
+        {
+            if (rig) rig.CancelLaunch();
+            if (fadeImage) fadeImage.alpha = 0f;
+        }
+    }
+
+    public bool TryFocusChapter(Transform target, ChapterPanel panel)
+    {
+        if (Launching || ShowingCompletion) return true;
+        if (target == null || mainMenuCamera == null || panel == null)
+            return false;
+
+        if (focusedPanel != null && focusedPanel.gameObject != panel.gameObject)
+            HideFocusedPanel();
+        if (chapterTitle != null) chapterTitle.text = panel.CivilizationName;
+        followChapterCamera = chapterTitle != null && !string.IsNullOrWhiteSpace(chapterTitle.text);
+        // SetState toggles an already open menu closed. A chapter switch stays in focus.
+        if (currentState != UIState.ChapterFocus)
+            SetState(UIState.ChapterFocus);
+        mainMenuCamera.FocusChapter(target);
+        if (!panel.TryGetComponent(out focusedPanel))
+            focusedPanel = panel.gameObject.AddComponent<CanvasGroup>();
+        focusedPanel.alpha = 0f;
+        focusedPanel.interactable = false;
+        focusedPanel.blocksRaycasts = false;
+        panel.gameObject.SetActive(true);
+        return true;
+    }
+
+    public void OpenLevelPreview(GameObject previewPanel)
     {
         if (previewPanel == null)
         {
-            return;
-        }
-
-        if (cameraTarget == null)
-        {
-            Debug.LogWarning(
-                "UIManager: Level Preview Camera Target is missing."
-            );
-
             return;
         }
 
@@ -455,61 +628,36 @@ public class UIManager : MonoBehaviour
         currentLevelPreviewPanel =
             previewPanel;
 
+        RestoreLevelPreviewCanvas();
+        if (previewPanel.TryGetComponent<ChapterPanel>(out var chapter) && chapterTitle != null)
+            chapterTitle.text = chapter.CivilizationName;
+        if (chapter != null && uiOverlayEffect != null)
+        {
+            Canvas panelCanvas = previewPanel.GetComponent<Canvas>();
+            Canvas overlayCanvas = uiOverlayEffect.GetComponentInParent<Canvas>();
+            if (panelCanvas != null && overlayCanvas != null &&
+                panelCanvas != overlayCanvas && panelCanvas.sortingOrder <= overlayCanvas.sortingOrder)
+            {
+                levelPreviewCanvas = panelCanvas;
+                levelPreviewCanvasOrder = panelCanvas.sortingOrder;
+                panelCanvas.sortingOrder = overlayCanvas.sortingOrder + 1;
+            }
+        }
+
         currentState =
             UIState.LevelPreview;
 
-        if (levelPreviewContainer != null)
-        {
-            levelPreviewContainer.SetActive(true);
-        }
-
-        currentLevelPreviewPanel.SetActive(true);
-
+        UpdateMainPanel();
         UpdateOverlayEffect();
         UpdateCameraInput();
-
-        if (mainMenuCamera != null)
-        {
-            mainMenuCamera.EnterLevelPreview(
-                cameraTarget,
-                previewZoom
-            );
-        }
-        else
-        {
-            Debug.LogWarning(
-                "UIManager: Main Menu Camera reference is missing."
-            );
-        }
     }
 
-    private void CloseLevelPreview()
+    private void RestoreLevelPreviewCanvas()
     {
-        if (
-            currentLevelPreviewPanel != null
-        )
-        {
-            currentLevelPreviewPanel.SetActive(false);
+        if (levelPreviewCanvas != null)
+            levelPreviewCanvas.sortingOrder = levelPreviewCanvasOrder;
 
-            currentLevelPreviewPanel =
-                null;
-        }
-
-        if (levelPreviewContainer != null)
-        {
-            levelPreviewContainer.SetActive(false);
-        }
-
-        currentState =
-            UIState.Normal;
-
-        UpdateOverlayEffect();
-        UpdateCameraInput();
-
-        if (mainMenuCamera != null)
-        {
-            mainMenuCamera.ExitLevelPreview();
-        }
+        levelPreviewCanvas = null;
     }
 
     public void CloseUI()
@@ -520,46 +668,98 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        if (
-            currentState ==
-            UIState.LevelPreview
-        )
-        {
-            CloseLevelPreview();
-            return;
-        }
-
         CloseAllMenus();
     }
 
     public void OpenExit()
     {
-        if (exitConfirmation == null)
-        {
-            Transform parent = optionsPanel != null ? optionsPanel.transform.parent : topPanel.parent;
-            exitConfirmation = ExitConfirmation.Create(parent, this);
-        }
+        OpenModal(SceneManager.GetActiveScene().name == "MainMenu" ? mainMenuExitPopup : inGameExitPopup);
+    }
+
+    private void OpenModal(GamePopup popup)
+    {
+        if (popup == null)
+            return;
 
         ClosePopup();
+        activePopup = popup;
         popupOpen = true;
-        exitConfirmation.Show(SceneManager.GetActiveScene().name == "MainMenu");
+        MovePopupAboveChapter(popup.transform);
+        popup.Show();
         UpdateOverlayEffect();
         UpdateCameraInput();
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        if (menuInitialized && mode == LoadSceneMode.Single && fadeImage) fadeImage.alpha = 0f;
+        followChapterCamera = false;
+        if (scene == SceneManager.GetActiveScene())
+        {
+            PrepareDayNightSlider(scene);
+            if (menuInitialized && dayNightSlider != null)
+                StartCoroutine(AnimateDayNightSlider(dayNightSlider));
+        }
+
         UpdateGameTitleVisibility();
         ClosePopup();
         mainMenuCamera = FindFirstObjectByType<MainMenuCamera>();
         CloseAllMenus();
     }
 
+    private void MovePopupAboveChapter(Transform popup)
+    {
+        if (currentState != UIState.LevelPreview || currentLevelPreviewPanel == null ||
+            !currentLevelPreviewPanel.TryGetComponent<ChapterPanel>(out _))
+            return;
+
+        Canvas chapterCanvas = currentLevelPreviewPanel.GetComponent<Canvas>();
+        if (chapterCanvas == null || popup.parent == chapterCanvas.transform)
+            return;
+
+        reparentedPopup = popup;
+        originalPopupParent = popup.parent;
+        popup.SetParent(chapterCanvas.transform, false);
+    }
+
+    private static CanvasGroup PrepareTitle(GameObject title)
+    {
+        if (title == null) return null;
+        if (!title.TryGetComponent(out CanvasGroup group))
+            group = title.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        return group;
+    }
+
+    private static void SetTitleAlpha(CanvasGroup group, float alpha)
+    {
+        if (group == null) return;
+        if (group.alpha != alpha) group.alpha = alpha;
+        if (group.gameObject.activeSelf != (alpha > 0f))
+            group.gameObject.SetActive(alpha > 0f);
+    }
+
+    private void BlendTitles(float blend)
+    {
+        SetTitleAlpha(mapTitleGroup, 1f - blend);
+        SetTitleAlpha(chapterTitleGroup, blend);
+    }
+
     private void UpdateGameTitleVisibility()
     {
-        bool visible = SceneManager.GetActiveScene().name == "MainMenu";
-        if (gameTitle != null && gameTitle.activeSelf != visible) gameTitle.SetActive(visible);
-        if (inGameContainer != null && inGameContainer.activeSelf == visible) inGameContainer.SetActive(!visible);
+        bool inMenu = SceneManager.GetActiveScene().name == "MainMenu";
+        if (!inMenu)
+        {
+            followChapterCamera = false;
+            SetTitleAlpha(mapTitleGroup, 0f);
+            SetTitleAlpha(chapterTitleGroup, 0f);
+        }
+        else if (followChapterCamera && mainMenuCamera != null)
+            BlendTitles(mainMenuCamera.ChapterBlend);
+        else
+            BlendTitles(InChapterSelect && chapterTitle != null &&
+                        !string.IsNullOrWhiteSpace(chapterTitle.text) ? 1f : 0f);
+        if (inGameContainer != null) inGameContainer.SetActive(!inMenu);
         UpdateStartGameButton();
     }
 
@@ -627,7 +827,14 @@ public class UIManager : MonoBehaviour
     public void ClosePopup()
     {
         popupOpen = false;
-        if (exitConfirmation != null) exitConfirmation.gameObject.SetActive(false);
+        if (activePopup != null)
+            activePopup.Hide();
+        activePopup = null;
+
+        if (reparentedPopup != null && originalPopupParent != null)
+            reparentedPopup.SetParent(originalPopupParent, false);
+        reparentedPopup = null;
+        originalPopupParent = null;
 
         if (popupPanel != null)
         {
@@ -657,6 +864,15 @@ public class UIManager : MonoBehaviour
 
         if (popupPanel != null)
             popupPanel.SetActive(false);
+
+        if (campaignDemoPopup != null)
+            campaignDemoPopup.gameObject.SetActive(false);
+        if (achievementsDemoPopup != null)
+            achievementsDemoPopup.gameObject.SetActive(false);
+        if (mainMenuExitPopup != null)
+            mainMenuExitPopup.gameObject.SetActive(false);
+        if (inGameExitPopup != null)
+            inGameExitPopup.gameObject.SetActive(false);
 
         currentLevelPreviewPanel =
             null;

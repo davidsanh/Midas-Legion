@@ -8,6 +8,7 @@ public class PlayerCamera : MonoBehaviour
     [Header("References")]
     [SerializeField] private Transform cameraPivot;
     [SerializeField] private Transform cameraTransform;
+    [SerializeField] private WorldMinimap movementBounds;
 
     #endregion
 
@@ -184,10 +185,20 @@ public class PlayerCamera : MonoBehaviour
             return;
         }
 
+        var ui = UIManager.Instance;
+        if (ui != null && ui.BlocksCameraInput)
+        {
+            hasDragAnchor = false;
+            moveVelocity = Vector3.zero;
+            HandleCameraShake();
+            return;
+        }
+
         // Solve zoom and dragging with an unshaken camera.
         cameraTransform.localPosition = originalCameraLocalPosition;
         HandleZoom();
         HandlePan();
+        ConstrainPan();
         HandleCameraShake();
     }
 
@@ -313,6 +324,34 @@ public class PlayerCamera : MonoBehaviour
     }
 
 
+
+    public void PanOnGround(Vector3 displacement)
+    {
+        displacement.y = 0f;
+        transform.position += displacement;
+        moveVelocity = Vector3.zero;
+        hasDragAnchor = false;
+        ConstrainPan();
+    }
+
+    private void ConstrainPan()
+    {
+        if (movementBounds == null)
+            return;
+
+        Vector3 correction = movementBounds.GetCameraBoundaryCorrection(panCamera, zoomValue);
+        if (correction == Vector3.zero)
+            return;
+
+        transform.position += correction;
+        if (hasDragAnchor)
+            dragAnchor += correction;
+
+        Vector3 inward = correction.normalized;
+        float alongInward = Vector3.Dot(moveVelocity, inward);
+        if (alongInward < 0f)
+            moveVelocity -= inward * alongInward;
+    }
 
     private void HandleDragPan()
     {

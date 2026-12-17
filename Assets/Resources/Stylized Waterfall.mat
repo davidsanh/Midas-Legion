@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Stylized Waterfall
+  m_Shader: {fileID: 4800000, guid: 0319d527a2bb4f63901c298da97c8caa, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BottomFadeLength: 12.2
+    - _BottomFadeStart: 22.39
+    - _FlowSpeed: 0.42
+    - _FoamDepth: 0.4
+    - _LeftFadeLength: 0.35
+    - _LeftFadeStart: 0.35
+    - _RibbonCount: 5.8
+    - _RightFadeLength: 0.35
+    - _RightFadeStart: 0.35
+    - _SeaFadeLength: 5
+    - _SeaFadeStart: 4
+    m_Colors:
+    - _DeepColor: {r: 0.025, g: 0.18999997, b: 0.28999996, a: 1}
+    - _FoamColor: {r: 0.69, g: 0.91, b: 0.94, a: 1}
+    - _HighlightColor: {r: 0.2980392, g: 0.5698891, b: 0.8901961, a: 1}
+    - _SeaColor: {r: 0.08399997, g: 0.33699998, b: 0.59099996, a: 1}
+    - _WaterColor: {r: 0.10588236, g: 0.39607847, b: 0.6666667, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

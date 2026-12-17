@@ -1,4 +1,3 @@
-using Unity.AI.Assistant.Agents;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -12,6 +11,10 @@ public abstract class UnitMovement : UnitBehavior
     // ============================================================
 
     protected NavMeshAgent agent;
+    private const float FogBoundaryY = -.5f;
+    private Vector3 lastDryPosition;
+    private bool hasDryPosition;
+    private float fogPathRetryTime;
 
     [Header("Crowd Spacing")]
     [Tooltip("Extra avoidance radius around each unit. A value of 0.2 requests a 0.4-unit gap between two units' original navigation boundaries. Crowd avoidance cannot guarantee this gap in tight spaces.")]
@@ -21,6 +24,10 @@ public abstract class UnitMovement : UnitBehavior
     private bool stationaryPositionLocked;
     [SerializeField, Min(0.05f)] private float chaseRepathInterval = 0.2f;
     private float nextChaseRepathTime;
+    private UnitBehavior lastChaseTarget;
+    private Vector3 lastChaseDestination;
+    private float chaseRepathDelay;
+    private bool chaseDestinationAccepted;
     private Animator unitAnimator;
 
     [Header("Move Arrival")]
@@ -141,6 +148,7 @@ public abstract class UnitMovement : UnitBehavior
     protected override void Awake()
     {
         base.Awake();
+        chaseRepathDelay = ((uint)GetInstanceID() % 17) * (0.05f / 16f);
 
 
         agent =
@@ -211,7 +219,8 @@ public abstract class UnitMovement : UnitBehavior
         if (Faction != Faction.Enemy || agent == null || IsPlacementGhost || CurrentState == UnitState.Dead)
             return;
         var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
-        if (!NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2f, filter))
+        if (!NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2f, filter) ||
+            !CanEnterNavigationPosition(hit.position))
             return;
 
         // Preparation keeps enemies stationary with their agents disabled. Align the
@@ -220,6 +229,11 @@ public abstract class UnitMovement : UnitBehavior
             agent.Warp(hit.position);
         else
             transform.position = hit.position;
+        if (CanEnterNavigationPosition(transform.position))
+        {
+            lastDryPosition = transform.position;
+            hasDryPosition = true;
+        }
     }
 
     protected override void OnDestroy()
@@ -238,6 +252,20 @@ public abstract class UnitMovement : UnitBehavior
 
     protected virtual void Update()
     {
+        if (Faction == Faction.Enemy && CurrentState != UnitState.Dead)
+        {
+            KeepEnemyOnDryGround();
+            if (currentTarget != null && !CanEnterNavigationPosition(currentTarget.transform.position))
+            {
+                ClearTarget();
+                if (CurrentState == UnitState.Moving || CurrentState == UnitState.Attacking)
+                {
+                    ResetAttackAnimation();
+                    ResumePreviousOrder();
+                }
+            }
+        }
+
         // Animate actual ground movement, including being blocked by a crowd.
         Vector3 displacement = transform.position - previousMovementPosition;
         displacement.y = 0f;
@@ -255,6 +283,31 @@ public abstract class UnitMovement : UnitBehavior
             agent.nextPosition = transform.position;
     }
 
+    private bool CanEnterNavigationPosition(Vector3 position) =>
+        Faction != Faction.Enemy || position.y >= FogBoundaryY;
+
+    private void KeepEnemyOnDryGround()
+    {
+        if (CanEnterNavigationPosition(transform.position))
+        {
+            lastDryPosition = transform.position;
+            hasDryPosition = true;
+            return;
+        }
+
+        // The shared NavMesh can route across low ground. Reject that step for enemies.
+        if (hasDryPosition)
+        {
+            if (agent == null || !agent.enabled || !agent.isOnNavMesh || !agent.Warp(lastDryPosition))
+                transform.position = lastDryPosition;
+        }
+
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.ResetPath();
+        StopMoving();
+        fogPathRetryTime = Time.time + .5f;
+    }
+
 
     // ============================================================
     // STATE NOTIFICATION
@@ -269,6 +322,7 @@ public abstract class UnitMovement : UnitBehavior
     protected virtual void HandleMovementStateChanged(
         UnitState state)
     {
+        lastChaseTarget = null;
         // Combat hit detection uses animated attachment transforms even offscreen.
         if (unitAnimator != null)
             unitAnimator.cullingMode = state == UnitState.Moving || state == UnitState.Attacking ||
@@ -360,7 +414,7 @@ public abstract class UnitMovement : UnitBehavior
 
         // Knockback completely overrides normal movement.
         if (isBeingKnockedBack ||
-            knockbackMovementLocked)
+            knockbackMovementLocked || Time.time < fogPathRetryTime)
             return;
 
 
@@ -415,11 +469,21 @@ public abstract class UnitMovement : UnitBehavior
         ResumeAgentMovement();
 
 
-        if (!agent.hasPath || Time.time >= nextChaseRepathTime)
-        {
-            agent.SetDestination(currentTarget.transform.position);
-            nextChaseRepathTime = Time.time + chaseRepathInterval;
-        }
+        bool targetChanged = lastChaseTarget != currentTarget;
+        if (!targetChanged && (agent.pathPending || Time.time < nextChaseRepathTime))
+            return;
+
+        const float targetMovementThreshold = 0.15f;
+        Vector3 destination = currentTarget.transform.position;
+        if (!targetChanged && chaseDestinationAccepted && agent.hasPath && !agent.isPathStale &&
+            agent.pathStatus == NavMeshPathStatus.PathComplete &&
+            (destination - lastChaseDestination).sqrMagnitude < targetMovementThreshold * targetMovementThreshold)
+            return;
+
+        chaseDestinationAccepted = agent.SetDestination(destination);
+        lastChaseDestination = destination;
+        lastChaseTarget = currentTarget;
+        nextChaseRepathTime = Time.time + chaseRepathInterval + chaseRepathDelay;
     }
 
 
@@ -429,7 +493,7 @@ public abstract class UnitMovement : UnitBehavior
 
     protected virtual void UpdateObjectiveMovement()
     {
-        if (!hasObjective)
+        if (!hasObjective || !CanEnterNavigationPosition(objectivePosition))
         {
             StopMoving();
             return;
@@ -681,7 +745,7 @@ public abstract class UnitMovement : UnitBehavior
                 transform.position,
                 out NavMeshHit hit,
                 2f,
-                NavMesh.AllAreas))
+                NavMesh.AllAreas) && CanEnterNavigationPosition(hit.position))
             {
                 agent.Warp(
                     hit.position);
@@ -882,8 +946,16 @@ public abstract class UnitMovement : UnitBehavior
     {
         if (hasDirectAttackOrder && target != commandedAttackTarget)
             return;
+        if (target != null && !CanEnterNavigationPosition(target.transform.position))
+            return;
         base.SetTarget(target);
     }
+
+    protected override bool IsValidTarget(UnitBehavior unit) =>
+        base.IsValidTarget(unit) && CanEnterNavigationPosition(unit.transform.position);
+
+    public override bool HasTarget() =>
+        base.HasTarget() && CanEnterNavigationPosition(currentTarget.transform.position);
     public virtual void MoveTo(Vector3 destination)
     {
         IssuePlayerMove(destination, false);
@@ -1175,7 +1247,7 @@ public abstract class UnitMovement : UnitBehavior
                 transform.position,
                 out NavMeshHit hit,
                 2f,
-                NavMesh.AllAreas))
+                NavMesh.AllAreas) && CanEnterNavigationPosition(hit.position))
             {
                 agent.Warp(
                     hit.position);
@@ -1242,9 +1314,19 @@ public abstract class UnitMovement : UnitBehavior
         // This prevents navigation, pathfinding and obstacle
         // avoidance from fighting the forced displacement.
 
-        transform.position +=
-            direction *
-            movement;
+        Vector3 destination = transform.position + direction * movement;
+        if (!CanEnterNavigationPosition(destination))
+            return;
+
+        if (Faction == Faction.Enemy && agent != null)
+        {
+            var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+            if (NavMesh.SamplePosition(destination, out NavMeshHit hit, 2f, filter) &&
+                !CanEnterNavigationPosition(hit.position))
+                return;
+        }
+
+        transform.position = destination;
     }
 
 

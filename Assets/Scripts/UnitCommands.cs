@@ -2,6 +2,14 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
+public enum UnitTargetCommand
+{
+    None,
+    Move,
+    Attack,
+    AttackMove
+}
+
 // Added automatically by SelectionManager. Can also be added in the Inspector.
 [DisallowMultipleComponent]
 [RequireComponent(typeof(SelectionManager))]
@@ -10,8 +18,8 @@ public class UnitCommands : MonoBehaviour
     [SerializeField] private LayerMask groundLayer;
     [SerializeField, Min(0.1f)] private float navMeshSampleDistance = 2f;
 
-    public bool IsAttackMovePending { get; private set; }
-    private UnitMovement attackMoveUnit;
+    public UnitTargetCommand PendingCommand { get; private set; }
+    private UnitMovement commandUnit;
     private SelectionManager selection;
 
     private void Awake()
@@ -23,7 +31,7 @@ public class UnitCommands : MonoBehaviour
 
     private void OnDisable()
     {
-        CancelAttackMove();
+        CancelTargetCommand();
     }
 
     private void Update()
@@ -33,25 +41,24 @@ public class UnitCommands : MonoBehaviour
             unit.CurrentState == UnitState.Dead || GameStateManager.Instance == null ||
             GameStateManager.Instance.CurrentState != GameState.Battle)
         {
-            CancelAttackMove();
+            CancelTargetCommand();
             return;
         }
 
-        if (IsAttackMovePending && attackMoveUnit != unit)
-            CancelAttackMove();
+        if (PendingCommand != UnitTargetCommand.None && commandUnit != unit)
+            CancelTargetCommand();
 
         Keyboard keyboard = Keyboard.current;
         Mouse mouse = Mouse.current;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
         {
-            CancelAttackMove();
+            CancelTargetCommand();
             return;
         }
 
         if (keyboard != null && keyboard.hKey.wasPressedThisFrame &&
             !IsPointerOverUI())
         {
-            CancelAttackMove();
             HoldPosition();
             return;
         }
@@ -64,8 +71,7 @@ public class UnitCommands : MonoBehaviour
         if (keyboard != null && keyboard.aKey.wasPressedThisFrame &&
             !IsPointerOverUI())
         {
-            IsAttackMovePending = true;
-            attackMoveUnit = unit;
+            QueueTargetCommand(UnitTargetCommand.AttackMove);
         }
 
         if (mouse == null || IsPointerOverUI())
@@ -73,18 +79,55 @@ public class UnitCommands : MonoBehaviour
 
         if (mouse.rightButton.wasPressedThisFrame)
         {
-            CancelAttackMove();
+            CancelTargetCommand();
             if (TryGetEnemyUnderMouse(out UnitBehavior enemy))
                 Attack(enemy);
             else if (TryGetDestination(out Vector3 destination, out Vector3 mouseWorldPosition))
                 Move(destination, mouseWorldPosition);
         }
-        else if (IsAttackMovePending && mouse.leftButton.wasPressedThisFrame &&
-            TryGetDestination(out Vector3 destination, out Vector3 mouseWorldPosition))
+        else if (PendingCommand != UnitTargetCommand.None && mouse.leftButton.wasPressedThisFrame)
+            IssueTargetCommand();
+    }
+
+    public bool CanCommandSelection
+    {
+        get
         {
-            AttackMove(destination, mouseWorldPosition);
-            CancelAttackMove();
+            foreach (UnitMovement unit in selection.SelectedSkeletons)
+                if (CanIssueDestinationCommand(unit))
+                    return true;
+            return false;
         }
+    }
+
+    public void QueueTargetCommand(UnitTargetCommand command)
+    {
+        if (!CanCommandSelection)
+            return;
+
+        PendingCommand = command;
+        commandUnit = selection.SelectedSkeleton;
+    }
+
+    private void IssueTargetCommand()
+    {
+        if (PendingCommand == UnitTargetCommand.Attack)
+        {
+            if (!TryGetEnemyUnderMouse(out UnitBehavior enemy))
+                return;
+            Attack(enemy);
+        }
+        else
+        {
+            if (!TryGetDestination(out Vector3 destination, out Vector3 effectPosition))
+                return;
+            if (PendingCommand == UnitTargetCommand.AttackMove)
+                AttackMove(destination, effectPosition);
+            else
+                Move(destination, effectPosition);
+        }
+
+        CancelTargetCommand();
     }
 
     // Public entry points for UI buttons or other command input.
@@ -161,7 +204,7 @@ public class UnitCommands : MonoBehaviour
     }
     public void HoldPosition()
     {
-        CancelAttackMove();
+        CancelTargetCommand();
         foreach (UnitMovement unit in selection.SelectedSkeletons)
             if (CanIssueDestinationCommand(unit))
                 unit.HoldPosition();
@@ -169,7 +212,7 @@ public class UnitCommands : MonoBehaviour
 
     public void Stop()
     {
-        CancelAttackMove();
+        CancelTargetCommand();
         foreach (UnitMovement unit in selection.SelectedSkeletons)
             if (CanIssueDestinationCommand(unit))
                 unit.Stop();
@@ -203,9 +246,9 @@ public class UnitCommands : MonoBehaviour
         return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
     }
 
-    private void CancelAttackMove()
+    private void CancelTargetCommand()
     {
-        IsAttackMovePending = false;
-        attackMoveUnit = null;
+        PendingCommand = UnitTargetCommand.None;
+        commandUnit = null;
     }
 }

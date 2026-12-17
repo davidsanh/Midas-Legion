@@ -2,9 +2,11 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 public class YHeightWorldRendererFeature : ScriptableRendererFeature
 {
+    private const string MainMenuScene = "MainMenu";
     public static float FogStartY { get; private set; } = 1f;
     [SerializeField]
     private Material material;
@@ -25,14 +27,13 @@ public class YHeightWorldRendererFeature : ScriptableRendererFeature
         ScriptableRenderer renderer,
         ref RenderingData renderingData)
     {
-        if (material == null)
+        var cameraData = renderingData.cameraData;
+        if (material == null || cameraData.cameraType == CameraType.Preview ||
+            SceneManager.GetActiveScene().name == MainMenuScene ||
+            cameraData.camera.gameObject.scene.name == MainMenuScene)
             return;
 
         UpdateFogHeight();
-
-        if (renderingData.cameraData.cameraType == CameraType.Preview)
-            return;
-
         renderer.EnqueuePass(renderPass);
     }
 

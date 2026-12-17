@@ -31,7 +31,8 @@ public sealed class UnitStatusController : MonoBehaviour
     [SerializeField] private bool refreshWhileInFog = true;
 
     private readonly List<ActiveStatus> active = new();
-    public IReadOnlyList<ActiveStatus> ActiveStatuses => active.AsReadOnly();
+    private IReadOnlyList<ActiveStatus> readOnlyStatuses;
+    public IReadOnlyList<ActiveStatus> ActiveStatuses => readOnlyStatuses ??= active.AsReadOnly();
     public event Action Changed;
     public float SpeedMultiplier { get; private set; } = 1f;
     public float DamageMultiplier { get; private set; } = 1f;

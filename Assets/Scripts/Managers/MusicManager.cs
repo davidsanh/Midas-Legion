@@ -35,6 +35,7 @@ public sealed class MusicManager : MonoBehaviour
     [SerializeField] private SceneMusic[] sceneMusic =
     {
         new SceneMusic { sceneName = "MainMenu" },
+        new SceneMusic { sceneName = "00 - Phrygia" },
         new SceneMusic { sceneName = "00 - Cimmerians" }
     };
     [Tooltip("Used for scenes with no entry. Leave empty for silence.")]

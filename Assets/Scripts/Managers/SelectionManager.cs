@@ -18,7 +18,6 @@ public class SelectionManager : MonoBehaviour
 
     private GameInput input;
     private Selectable currentHovered;
-    private Selectable currentSelected;
     private readonly List<Selectable> selected = new List<Selectable>();
     private readonly List<UnitMovement> selectedSkeletons = new List<UnitMovement>();
     private readonly List<UnitMovement>[] controlGroups = new List<UnitMovement>[9];
@@ -28,6 +27,35 @@ public class SelectionManager : MonoBehaviour
         Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9
     };
     public IReadOnlyList<UnitMovement> SelectedSkeletons => selectedSkeletons;
+    public int SelectedSkeletonCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (UnitMovement unit in selectedSkeletons)
+                if (IsSelectableSkeleton(unit))
+                    count++;
+            return count;
+        }
+    }
+
+    public UnitBehavior SelectedUnit
+    {
+        get
+        {
+            UnitMovement skeleton = SelectedSkeleton;
+            if (skeleton != null)
+                return skeleton;
+
+            foreach (Selectable selectable in selected)
+                if (selectable is UnitBehavior unit && unit != null &&
+                    unit.isActiveAndEnabled && !unit.IsPlacementGhost &&
+                    unit.CurrentState != UnitState.Dead)
+                    return unit;
+            return null;
+        }
+    }
+
     public UnitMovement SelectedSkeleton
     {
         get
@@ -44,6 +72,7 @@ public class SelectionManager : MonoBehaviour
     private float dragTimer;
     private bool waitingForDrag;
     private bool isDragging;
+    private Selectable pendingSingleSelection;
     private UnitMovement draggedSkeleton;
     private readonly List<UnitMovement> dragGroup = new List<UnitMovement>();
     private readonly List<Vector3> dragOffsets = new List<Vector3>();
@@ -96,8 +125,6 @@ public class SelectionManager : MonoBehaviour
             waitingForBox = false;
             isBoxSelecting = true;
             ClearHover();
-            if (!additiveSelection)
-                Deselect();
         }
         if (isBoxSelecting)
             UpdateBoxPreview();
@@ -198,7 +225,6 @@ public class SelectionManager : MonoBehaviour
         SelectionEnabled = false;
         ResetDrag();
         ClearHover();
-        Deselect();
     }
 
     public void EnableSelection() => SelectionEnabled = true;
@@ -228,7 +254,7 @@ public class SelectionManager : MonoBehaviour
         if (!SelectionEnabled || IsPointerOverUI())
             return;
         UnitCommands commands = GetComponent<UnitCommands>();
-        if (commands != null && commands.IsAttackMovePending)
+        if (commands != null && commands.PendingCommand != UnitTargetCommand.None)
             return;
         ResetDrag();
         Keyboard keyboard = Keyboard.current;
@@ -238,16 +264,13 @@ public class SelectionManager : MonoBehaviour
         Selectable selectable = GetSelectableUnderMouse();
         if (selectable != null)
         {
-            bool keepFormation = selected.Contains(selectable) &&
-                GameStateManager.Instance != null &&
-                GameStateManager.Instance.CurrentState == GameState.Preparation;
             if (additiveSelection)
                 AddSelection(selectable);
-            else if (!keepFormation)
+            else if (!selected.Contains(selectable))
                 Select(selectable);
+            else if (selected.Count > 1)
+                pendingSingleSelection = selectable;
         }
-        else if (!additiveSelection)
-            Deselect();
 
         UnitMovement unit = selectable != null
             ? selectable.GetComponentInParent<UnitMovement>() : null;
@@ -271,10 +294,16 @@ public class SelectionManager : MonoBehaviour
 
     private void EndClick(InputAction.CallbackContext context)
     {
-        if (SelectionEnabled && (isBoxSelecting ||
-            (waitingForBox && Vector2.Distance(clickStartPosition,
-                input.RTS.Point.ReadValue<Vector2>()) >= dragDistance)))
-            SelectInsideBox();
+        if (SelectionEnabled)
+        {
+            bool movedFarEnough = Vector2.Distance(clickStartPosition,
+                input.RTS.Point.ReadValue<Vector2>()) >= dragDistance;
+            if (isBoxSelecting || (waitingForBox && movedFarEnough))
+                SelectInsideBox();
+            // Wait until release to distinguish a single click from dragging the formation.
+            else if (!isDragging && !movedFarEnough && CanSelect(pendingSingleSelection))
+                Select(pendingSingleSelection);
+        }
         ResetDrag();
     }
 
@@ -283,6 +312,7 @@ public class SelectionManager : MonoBehaviour
         ClearBoxPreview();
         waitingForDrag = false;
         isDragging = false;
+        pendingSingleSelection = null;
         draggedSkeleton = null;
         waitingForBox = false;
         isBoxSelecting = false;
@@ -324,7 +354,7 @@ public class SelectionManager : MonoBehaviour
             dragGroup[i].TeleportFormationMemberDuringPreparation(dragDestinations[i],
                 dragRotations[i], dragGroup);
     }
-    private static bool IsSelectableSkeleton(UnitMovement unit)
+    internal static bool IsSelectableSkeleton(UnitMovement unit)
     {
         if (unit == null || !unit.gameObject.activeInHierarchy || unit.IsPlacementGhost ||
             unit.Faction != Faction.Player || unit.CurrentState == UnitState.Dead)
@@ -341,7 +371,7 @@ public class SelectionManager : MonoBehaviour
             Mathf.Max(clickStartPosition.y, end.y));
     }
 
-    private void UpdateBoxPreview()
+    private void FindBoxCandidates()
     {
         boxCandidates.Clear();
         Camera camera = Camera.main;
@@ -359,6 +389,11 @@ public class SelectionManager : MonoBehaviour
             }
         }
 
+    }
+
+    private void UpdateBoxPreview()
+    {
+        FindBoxCandidates();
         foreach (UnitMovement unit in boxPreview)
             if (unit != null && !boxCandidates.Contains(unit) && !selected.Contains(unit))
                 unit.OnDeselected();
@@ -380,20 +415,14 @@ public class SelectionManager : MonoBehaviour
     }
     private void SelectInsideBox()
     {
-        if (Camera.main == null || UnitManager.Instance == null)
+        FindBoxCandidates();
+        if (boxCandidates.Count == 0)
             return;
-        Rect rect = SelectionRect();
+
         if (!additiveSelection)
             Deselect();
-        foreach (UnitBehavior behavior in UnitManager.Instance.AllUnits)
-        {
-            UnitMovement unit = behavior as UnitMovement;
-            if (!IsSelectableSkeleton(unit))
-                continue;
-            Vector3 point = Camera.main.WorldToScreenPoint(unit.transform.position);
-            if (point.z > 0f && rect.Contains(new Vector2(point.x, point.y)))
-                AddSelection(unit);
-        }
+        foreach (UnitMovement unit in boxCandidates)
+            AddSelection(unit);
     }
 
     private void Select(Selectable selectable)
@@ -402,13 +431,21 @@ public class SelectionManager : MonoBehaviour
         AddSelection(selectable);
     }
 
+    public void SelectSkeletonFromGroup(UnitMovement unit)
+    {
+        if (!SelectionEnabled || !IsSelectableSkeleton(unit) || !selectedSkeletons.Contains(unit))
+            return;
+
+        ResetDrag();
+        ClearHover();
+        Select(unit);
+    }
+
     private void AddSelection(Selectable selectable)
     {
         if (selectable == null || selected.Contains(selectable))
             return;
         selected.Add(selectable);
-        if (currentSelected == null)
-            currentSelected = selectable;
         UnitMovement unit = selectable as UnitMovement;
         if (IsSelectableSkeleton(unit))
             selectedSkeletons.Add(unit);
@@ -422,7 +459,6 @@ public class SelectionManager : MonoBehaviour
                 selectable.OnDeselected();
         selected.Clear();
         selectedSkeletons.Clear();
-        currentSelected = null;
     }
 
     private readonly List<RaycastResult> uiRaycastResults = new List<RaycastResult>();
@@ -450,9 +486,16 @@ public class SelectionManager : MonoBehaviour
         if (Camera.main == null)
             return null;
         Ray ray = Camera.main.ScreenPointToRay(input.RTS.Point.ReadValue<Vector2>());
-        return Physics.Raycast(ray, out RaycastHit hit)
-            ? hit.collider.GetComponentInParent<Selectable>() : null;
+        if (!Physics.Raycast(ray, out RaycastHit hit))
+            return null;
+
+        Selectable selectable = hit.collider.GetComponentInParent<Selectable>();
+        return CanSelect(selectable) ? selectable : null;
     }
+
+    private static bool CanSelect(Selectable selectable) =>
+        selectable != null && selectable.isActiveAndEnabled &&
+        (selectable is not UnitBehavior unit || (!unit.IsPlacementGhost && unit.CurrentState != UnitState.Dead));
 
     private void OnGUI()
     {

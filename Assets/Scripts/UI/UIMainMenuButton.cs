@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
@@ -17,6 +18,10 @@ public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExi
     [Tooltip("GameObject that is enabled while the button is hovered.")]
     [SerializeField] private GameObject hoverObject;
 
+
+    [Header("Hover Sprite")]
+    [SerializeField] private Image spriteTarget;
+    [SerializeField] private Sprite hoverSprite;
 
     [Header("Scale")]
 
@@ -218,6 +223,7 @@ public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExi
     public void OnPointerEnter(PointerEventData eventData)
     {
         isHovered = true;
+        UpdateHoverSprite(true);
 
 
         // ---------------------------------------------------------
@@ -266,6 +272,7 @@ public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExi
     public void OnPointerExit(PointerEventData eventData)
     {
         isHovered = false;
+        UpdateHoverSprite(false);
 
 
         // ---------------------------------------------------------
@@ -307,6 +314,12 @@ public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExi
     }
 
 
+    private void UpdateHoverSprite(bool hovered)
+    {
+        if (spriteTarget != null && hoverSprite != null)
+            spriteTarget.overrideSprite = hovered ? hoverSprite : null;
+    }
+
     private void OnDisable()
     {
         // =========================================================
@@ -314,6 +327,7 @@ public class UIMainMenuButton : MonoBehaviour, IPointerEnterHandler, IPointerExi
         // =========================================================
 
         isHovered = false;
+        UpdateHoverSprite(false);
 
 
         // =========================================================

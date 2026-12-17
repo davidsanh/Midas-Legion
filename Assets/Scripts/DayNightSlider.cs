@@ -7,6 +7,12 @@ public class DayNightSlider : MonoBehaviour
 
     [SerializeField]
     private Slider slider;
+    [SerializeField] private Button[] timeTabs;
+    private Button dawnButton;
+    private CanvasGroup dawnGroup;
+    private UIMainMenuButton dawnHover;
+    private Canvas sliderCanvas;
+    private Transform TimeLocation => ChapterPanel.Active != null ? ChapterPanel.Active.WorldMapLocation : null;
 
 
     [SerializeField]
@@ -88,6 +94,7 @@ public class DayNightSlider : MonoBehaviour
 
         slider.minValue = 0f;
         slider.maxValue = 100f;
+        InitializeTimeButtons();
 
 
         previousValue = slider.value;
@@ -103,6 +110,67 @@ public class DayNightSlider : MonoBehaviour
         );
     }
 
+
+    private void InitializeTimeButtons()
+    {
+        if (timeTabs == null || timeTabs.Length == 0) return;
+
+        sliderCanvas = gameObject.AddComponent<Canvas>();
+        gameObject.AddComponent<GraphicRaycaster>();
+
+        for (int i = 0; i < timeTabs.Length; i++)
+        {
+            Button tab = timeTabs[i];
+            var time = (ChapterTimeOfDay)i;
+            if (time == ChapterTimeOfDay.Dawn)
+            {
+                dawnButton = tab;
+                dawnGroup = tab.gameObject.AddComponent<CanvasGroup>();
+                dawnHover = tab.GetComponent<UIMainMenuButton>();
+            }
+            tab.onClick.AddListener(() => dayNightController.SetChapterPreview(time, TimeLocation));
+        }
+    }
+
+    private void RefreshDawn()
+    {
+        if (dawnButton == null) return;
+        bool available = ChapterPanel.Active != null &&
+                         (UIManager.Instance == null || UIManager.Instance.InChapterSelect);
+        if (dawnButton.interactable == available && dawnGroup.blocksRaycasts == available) return;
+        dawnButton.interactable = available;
+        dawnGroup.blocksRaycasts = available;
+        dawnGroup.alpha = available ? 1f : 0.4f;
+        if (dawnHover != null) dawnHover.enabled = available;
+    }
+
+    private void LateUpdate()
+    {
+        RefreshDawn();
+        if (sliderCanvas == null) return;
+        var chapterCanvas = ChapterPanel.Active != null ? ChapterPanel.Active.GetComponent<Canvas>() : null;
+        bool inChapter = chapterCanvas != null;
+        if (sliderCanvas.overrideSorting != inChapter)
+            sliderCanvas.overrideSorting = inChapter;
+        if (inChapter && sliderCanvas.sortingOrder != chapterCanvas.sortingOrder + 1)
+            sliderCanvas.sortingOrder = chapterCanvas.sortingOrder + 1;
+    }
+
+    private void OnEnable()
+    {
+        RefreshDawn();
+        if (dayNightController != null)
+        {
+            dayNightController.DayNightValueChanged += SyncSliderValue;
+            SyncSliderValue(dayNightController.DayNightValue);
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (dayNightController != null)
+            dayNightController.DayNightValueChanged -= SyncSliderValue;
+    }
 
     private void OnDestroy()
     {
@@ -123,14 +191,27 @@ public class DayNightSlider : MonoBehaviour
 
     private void OnSliderValueChanged(float value)
     {
+        UpdateSliderVisuals(value);
+
         if (dayNightController != null)
         {
             dayNightController.SetDayNightValue(
                 value
             );
         }
+    }
 
+    private void SyncSliderValue(float value)
+    {
+        if (slider == null || slider.value == value)
+            return;
 
+        slider.SetValueWithoutNotify(value);
+        UpdateSliderVisuals(slider.value);
+    }
+
+    private void UpdateSliderVisuals(float value)
+    {
         UpdateCelestialScales(
             value
         );
